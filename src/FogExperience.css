@@ -1,0 +1,383 @@
+.fog-experience { position: fixed; inset: 0; background: #050708; }
+.fog-world-ending {
+  position: fixed;
+  z-index: 6;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  pointer-events: none;
+}
+.fog-experience-app--overlay { z-index: 7; }
+.fog-experience-app--overlay .goal-flow-shell.is-fog-overlay { z-index: 7; }
+.fog-world-ending__light {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(245, 248, 255, .9);
+  box-shadow: 0 0 14px 4px rgba(233, 240, 255, .62), 0 0 48px 18px rgba(204, 218, 245, .38), 0 0 150px 58px rgba(183, 202, 238, .22);
+  filter: blur(1px);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(.12);
+  animation: fog-world-light-arrive 2400ms cubic-bezier(.18, .68, .25, 1) forwards;
+}
+.fog-world-ending__light.is-expanded {
+  animation: fog-world-light-expand 1500ms cubic-bezier(.18, .68, .25, 1) forwards;
+}
+.fog-world-ending__light.is-near {
+  animation: fog-world-light-nearer 1500ms cubic-bezier(.18, .68, .25, 1) forwards;
+}
+.fog-world-ending__light.is-settled {
+  box-shadow: 0 0 22px 8px rgba(243, 247, 255, .78), 0 0 74px 34px rgba(219, 229, 250, .54), 0 0 210px 100px rgba(196, 213, 245, .32);
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(5.8);
+  filter: blur(1px);
+  animation: none;
+}
+.fog-world-ending__light.is-home-expanding {
+  animation: fog-world-light-takeover 5000ms cubic-bezier(.42, 0, 1, 1) forwards;
+}
+.fog-world-ending__light.is-home-expanded {
+  background: #fff;
+  box-shadow: 0 0 180px 70px rgba(255, 255, 255, .94), 0 0 800px 360px rgba(255, 255, 255, .86), 0 0 1800px 900px rgba(255, 255, 255, .78);
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(120);
+  animation: none;
+}
+.fog-light-comments {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  display: grid;
+  place-items: center;
+  color: #080808;
+  text-align: center;
+  pointer-events: none;
+}
+.fog-light-cutscene-controls { z-index: 8; }
+.fog-light-cutscene-controls .fog-cutscene-progress__track { stroke: rgba(8, 8, 8, .2); }
+.fog-light-cutscene-controls .fog-cutscene-progress__fill {
+  stroke: rgba(8, 8, 8, .78);
+  filter: none;
+  animation: fog-cutscene-countdown 5s linear forwards;
+}
+.fog-light-cutscene-controls .fog-cutscene-skip {
+  border-color: rgba(8, 8, 8, .2);
+  background: rgba(255, 255, 255, .68);
+  color: rgba(8, 8, 8, .52);
+}
+.fog-light-cutscene-controls .fog-cutscene-skip.is-available {
+  border-color: rgba(8, 8, 8, .48);
+  background: rgba(255, 255, 255, .92);
+  color: #080808;
+}
+.fog-light-cutscene-controls .fog-cutscene-skip.is-available:hover { background: #fff; }
+.fog-light-comment {
+  width: min(100%, 36ch);
+  margin: 0;
+  color: #080808;
+  font: 500 clamp(1.8rem, 7vw, 2.5rem)/1.24 "Cormorant Garamond", Georgia, serif;
+  text-wrap: balance;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .28), 0 0 12px rgba(0, 0, 0, .12);
+  animation: fog-light-comment-appear 900ms ease both;
+}
+.fog-light-comment.is-emphasis-1 {
+  font-size: clamp(1.8rem, 7vw, 2.5rem);
+  font-weight: 600;
+  line-height: 1.1;
+}
+.fog-light-comment.is-emphasis-2 {
+  font-size: clamp(2rem, 7.5vw, 2.8rem);
+  font-weight: 650;
+  line-height: 1.08;
+}
+@keyframes fog-light-comment-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.fog-light-comment.is-fading-out {
+  animation: fog-light-comment-disappear 900ms ease forwards;
+}
+@keyframes fog-light-comment-disappear {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.fog-world-ending__panel {
+  position: relative;
+  width: min(100%, 410px);
+  padding: clamp(1.25rem, 5vw, 1.8rem);
+  border: 1px solid rgba(221, 230, 241, .2);
+  border-radius: 24px;
+  background: linear-gradient(145deg, rgba(37, 41, 45, .58), rgba(16, 19, 22, .66));
+  box-shadow: 0 22px 80px rgba(0, 0, 0, .36), inset 0 1px rgba(255, 255, 255, .08), 0 0 48px rgba(196, 211, 240, .08);
+  -webkit-backdrop-filter: blur(18px) saturate(72%);
+  backdrop-filter: blur(18px) saturate(72%);
+  opacity: 0;
+  transform: translateY(18px) scale(.97);
+  animation: fog-world-panel-emerge 1100ms cubic-bezier(.2, .7, .2, 1) 1500ms forwards;
+  pointer-events: auto;
+}
+.fog-world-ending__panel.is-leaving {
+  animation: fog-world-panel-leave 650ms ease forwards;
+}
+.fog-world-ending__panel.is-dropping {
+  animation: fog-world-panel-drop 650ms cubic-bezier(.55, 0, .85, .35) forwards;
+}
+.fog-world-ending__panel--structure {
+  max-height: min(86vh, 760px);
+  max-height: min(86dvh, 760px);
+  overflow-y: auto;
+  animation-delay: 350ms;
+}
+.fog-world-ending__eyebrow {
+  margin: 0 0 .9rem;
+  color: rgba(235, 241, 244, .6);
+  font: 600 .62rem/1.2 "DM Sans", sans-serif;
+  letter-spacing: .12em;
+}
+.fog-world-ending__panel--structure h1 {
+  margin-bottom: 1.35rem;
+  text-align: left;
+  font: 500 clamp(1.35rem, 5vw, 1.7rem)/1.3 "Cormorant Garamond", Georgia, serif;
+}
+.fog-world-ending__formula {
+  margin: 0 0 1.25rem;
+  color: rgba(255, 255, 255, .94);
+  font: 500 clamp(1.2rem, 5vw, 1.55rem)/1.65 "DM Sans", sans-serif;
+}
+.fog-world-ending__formula u { text-underline-offset: .18em; text-decoration-thickness: 1px; }
+.fog-world-ending__note {
+  margin: 0 0 1rem;
+  padding: .85rem 1rem;
+  border: 1px solid rgba(235, 241, 244, .1);
+  border-radius: 16px;
+  background: rgba(235, 241, 244, .07);
+  color: rgba(245, 247, 250, .82);
+  text-align: center;
+  font: 400 .8rem/1.5 "DM Sans", sans-serif;
+}
+.fog-world-ending__define {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  margin: 1.1rem auto 0;
+  padding: .85rem 1.25rem;
+  border-radius: 999px;
+  font: 650 .92rem/1.2 "DM Sans", sans-serif;
+  letter-spacing: .01em;
+}
+.fog-world-ending__panel h1 {
+  margin: 0 0 1.35rem;
+  color: rgba(255, 255, 255, .96);
+  text-align: center;
+  font: 500 clamp(1.5rem, 6vw, 2rem)/1.2 "Cormorant Garamond", Georgia, serif;
+  text-shadow: 0 0 18px rgba(239, 244, 255, .28);
+}
+.fog-world-ending__actions { display: grid; gap: .65rem; }
+.fog-world-ending__actions button {
+  width: 100%;
+  min-height: 48px;
+  padding: .75rem 1rem;
+  border-radius: 999px;
+  font: 600 .85rem/1.2 "DM Sans", sans-serif;
+  transition: background 220ms ease, transform 220ms ease, box-shadow 220ms ease;
+  cursor: pointer;
+}
+.fog-world-ending__primary {
+  border: 1px solid rgba(255, 255, 255, .96);
+  background: rgba(255, 255, 255, .96);
+  color: #242629;
+  box-shadow: 0 0 20px rgba(255, 255, 255, .14);
+}
+.fog-world-ending__primary:hover { background: #fff; box-shadow: 0 0 28px rgba(255, 255, 255, .28); transform: translateY(-1px); }
+.fog-world-ending__secondary {
+  border: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(235, 238, 242, .18);
+  color: rgba(255, 255, 255, .88);
+}
+.fog-world-ending__secondary:hover { background: rgba(235, 238, 242, .25); }
+.fog-experience-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: #050708;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 850ms ease;
+}
+.fog-experience-curtain.is-covering { opacity: 1; }
+.fog-experience-app--overlay.is-hidden {
+  visibility: hidden;
+  opacity: 0;
+  animation: none;
+}
+.fog-white-ready {
+  position: fixed;
+  z-index: 11;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: max(2rem, env(safe-area-inset-top)) max(2rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(2rem, env(safe-area-inset-left));
+  box-sizing: border-box;
+  background: #fff;
+  color: #080808;
+  opacity: 0;
+  animation: fog-white-ready-reveal 1000ms ease-out forwards;
+  pointer-events: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.fog-white-ready__title {
+  max-width: 28ch;
+  color: #080808;
+  font: 700 clamp(1.8rem, 6vw, 3.25rem)/1.08 "Cormorant Garamond", Georgia, serif;
+  letter-spacing: .04em;
+  text-align: center;
+  text-wrap: balance;
+  animation: fog-light-comment-appear 900ms ease both;
+}
+.fog-experience-app { position: fixed; inset: 0; animation: fog-experience-reveal 900ms ease both; }
+.fog-experience-app--overlay { z-index: 8; pointer-events: auto; }
+
+/* Carry the fog intro's charcoal glass look into the home screen. */
+.fog-experience .home-redesign {
+  --home-bg: #171a1d;
+  --home-paper: #171a1d;
+  --home-text: #f2f3f4;
+  --home-secondary: rgba(232, 237, 241, .68);
+  --home-primary: #d9e2e8;
+  min-height: 100svh;
+  background: radial-gradient(ellipse at 50% 42%, #292d31 0, #1a1d20 72%);
+}
+.fog-experience .home-redesign .home-frame {
+  width: min(100vw - 14px, 430px, calc((100svh - 16px) * .4614));
+  height: min(calc(100svh - 16px), 932px);
+  min-height: 0;
+  aspect-ratio: 430 / 932;
+  overflow: hidden;
+  border: 1px solid rgba(221, 230, 241, .2);
+  border-radius: 22px;
+  background: rgba(20, 23, 26, .82);
+  box-shadow: 0 22px 80px rgba(0, 0, 0, .42), inset 0 1px rgba(255, 255, 255, .07);
+  -webkit-backdrop-filter: blur(20px) saturate(68%);
+  backdrop-filter: blur(20px) saturate(68%);
+}
+.fog-experience .home-redesign .home-progress { color: #fff; }
+.fog-experience .home-redesign .home-goal { color: #f3f4f5; }
+.fog-experience .home-profile-button { color: rgba(244, 247, 250, .86); }
+.fog-experience .home-profile-button:hover { background: rgba(235, 241, 244, .12); }
+.fog-experience .home-redesign .home-progress-copy { color: rgba(232, 237, 241, .68); }
+.fog-experience .home-redesign .home-progress-track { background: rgba(235, 241, 244, .16); }
+.fog-experience .home-redesign .home-progress-track span { background: #dbe3e8; }
+.fog-experience .home-chapter::before { background: rgba(235, 241, 244, .16); }
+.fog-experience .home-chapter > span { color: rgba(232, 237, 241, .62); }
+.fog-experience .home-redesign .quest-card {
+  border: 1px solid rgba(221, 230, 241, .18);
+  border-radius: 28px;
+  outline: 0;
+  background: linear-gradient(145deg, rgba(235, 241, 244, .08), rgba(235, 241, 244, .025));
+  box-shadow: inset 0 1px rgba(255, 255, 255, .06), 0 12px 36px rgba(0, 0, 0, .16);
+}
+.fog-experience .home-redesign .quest-card::before { display: none; }
+.fog-experience .home-redesign .quest-card h2 { color: #f2f3f4; }
+.fog-experience .quest-hold-target {
+  overflow: visible;
+  border-radius: 0;
+}
+.fog-experience .quest-hold-target svg {
+  opacity: 1;
+  overflow: visible;
+}
+.fog-experience .quest-hold-target .quest-hold-route {
+  fill: none;
+  stroke: #fff;
+  stroke-opacity: 0;
+  stroke-width: 3.5;
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.fog-experience .quest-hold-target.is-holding .quest-hold-route { stroke-opacity: 1; }
+.fog-experience .quest-hold-target .quest-hold-dot {
+  fill: #fff;
+  pointer-events: none;
+}
+.fog-experience .home-hold-label { color: rgba(232, 237, 241, .58); }
+.fog-experience .home-hold-label.is-holding { color: #fff; }
+.fog-experience .why-matters-button { color: rgba(244, 247, 250, .88); }
+.fog-experience .why-bulb { stroke: #e5b45b; }
+.fog-experience .why-chevron { color: rgba(232, 237, 241, .65); }
+.fog-experience .home-redesign .bottom-nav {
+  border-top-color: rgba(235, 241, 244, .14) !important;
+  background: rgba(7, 9, 11, .7) !important;
+}
+.fog-experience .home-redesign .nav-icon,
+.fog-experience .home-redesign .nav-label { color: rgba(232, 237, 241, .55) !important; }
+.fog-experience .home-redesign .bottom-nav button[aria-current="page"] .nav-icon,
+.fog-experience .home-redesign .bottom-nav button[aria-current="page"] .nav-label { color: #f3f4f5 !important; }
+.fog-experience .home-redesign .nav-indicator { background: #f3f4f5; }
+.fog-experience .why-matters-overlay { background: rgba(0, 0, 0, .58); }
+.fog-experience .why-matters-sheet {
+  border: 1px solid rgba(221, 230, 241, .18);
+  border-bottom: 0;
+  background: rgba(25, 28, 31, .96);
+  box-shadow: 0 -12px 42px rgba(0, 0, 0, .38);
+}
+.fog-experience .why-matters-sheet h2,
+.fog-experience .why-matters-sheet p { color: #f1f3f4; }
+.fog-experience .why-matters-sheet h3 { color: rgba(232, 237, 241, .62); }
+.fog-experience .why-matters-close { background: rgba(235, 241, 244, .12); color: #f1f3f4; }
+.fog-experience .why-matters-close:hover { background: rgba(235, 241, 244, .2); }
+@keyframes fog-experience-reveal { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fog-world-light-takeover {
+  0% { opacity: 1; background: rgba(245, 248, 255, .9); transform: translate(-50%, -50%) scale(5.8); box-shadow: 0 0 22px 8px rgba(243, 247, 255, .78), 0 0 74px 34px rgba(219, 229, 250, .54), 0 0 210px 100px rgba(196, 213, 245, .32); }
+  55% { opacity: 1; background: rgba(252, 253, 255, .97); box-shadow: 0 0 90px 36px rgba(255, 255, 255, .88), 0 0 360px 170px rgba(255, 255, 255, .78), 0 0 1000px 480px rgba(255, 255, 255, .68); }
+  100% { opacity: 1; background: #fff; transform: translate(-50%, -50%) scale(120); box-shadow: 0 0 180px 70px rgba(255, 255, 255, .94), 0 0 800px 360px rgba(255, 255, 255, .86), 0 0 1800px 900px rgba(255, 255, 255, .78); }
+}
+@keyframes fog-white-ready-reveal { to { opacity: 1; } }
+@keyframes fog-world-light-arrive {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.12); }
+  35% { opacity: .72; }
+  100% { opacity: .92; transform: translate(-50%, -50%) scale(1.45); }
+}
+@keyframes fog-world-light-expand {
+  from { opacity: .92; transform: translate(-50%, -50%) scale(1.45); }
+  to { opacity: .98; transform: translate(-50%, -50%) scale(3.25); box-shadow: 0 0 16px 5px rgba(233, 240, 255, .68), 0 0 52px 22px rgba(204, 218, 245, .42), 0 0 150px 68px rgba(183, 202, 238, .24); }
+}
+@keyframes fog-world-light-nearer {
+  from { opacity: .98; transform: translate(-50%, -50%) scale(3.25); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(5.8); box-shadow: 0 0 22px 8px rgba(243, 247, 255, .78), 0 0 74px 34px rgba(219, 229, 250, .54), 0 0 210px 100px rgba(196, 213, 245, .32); }
+}
+@keyframes fog-world-panel-emerge {
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes fog-world-panel-leave {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-10px) scale(.97); }
+}
+@keyframes fog-world-panel-drop {
+  to { opacity: 0; transform: translateY(115px) scale(.95); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fog-experience-curtain { transition-duration: 180ms; }
+  .fog-experience-app { animation-duration: 180ms; }
+  .fog-world-ending__light { animation-duration: 450ms; }
+  .fog-world-ending__panel { animation-duration: 350ms; animation-delay: 250ms; }
+  .fog-world-ending__panel.is-leaving { animation-duration: 180ms; }
+  .fog-world-ending__light.is-expanded { animation-duration: 350ms; }
+  .fog-world-ending__light.is-near { animation-duration: 350ms; }
+  .fog-world-ending__panel.is-dropping { animation-duration: 180ms; }
+  .fog-world-ending__light.is-home-expanding { animation-duration: 180ms; }
+  .fog-white-ready { animation-duration: 180ms; }
+  .fog-light-comment,
+  .fog-white-ready__title { animation-duration: 1ms; }
+  .fog-light-comment.is-fading-out { animation-duration: 1ms; }
+}

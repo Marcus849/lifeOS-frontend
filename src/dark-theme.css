@@ -1,0 +1,554 @@
+:root {
+  color-scheme: dark;
+  --lifeos-bg: #171a1d;
+  --lifeos-text: #f2f3f4;
+  --lifeos-muted: rgba(232, 237, 241, .66);
+  --lifeos-card: rgba(235, 241, 244, .055);
+  --lifeos-primary: #d9e2e8;
+  --lifeos-complete: #91b79d;
+  --lifeos-action: #d9e2e8;
+  --lifeos-border: rgba(221, 230, 241, .16);
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background: #171a1d;
+  color: #f2f3f4;
+}
+
+.goal-flow-shell {
+  background: radial-gradient(ellipse at 50% 42%, #292d31 0, #1a1d20 72%);
+  color: #f2f3f4;
+  font-family: "DM Sans", sans-serif;
+}
+
+.create-note,
+.answer-option {
+  border: 1px solid rgba(221, 230, 241, .14);
+  background: rgba(20, 23, 26, .9);
+  color: #f2f3f4;
+}
+
+.goal-flow-shell .answer-instruction { color: rgba(232, 237, 241, .62); }
+
+.goal-flow-card {
+  border: 1px solid rgba(221, 230, 241, .18);
+  border-radius: 22px;
+  background: rgba(20, 23, 26, .88);
+  box-shadow: 0 22px 70px rgba(0, 0, 0, .34), inset 0 1px rgba(255, 255, 255, .06);
+  color: #f2f3f4;
+}
+
+.goal-flow-card h1,
+.goal-flow-card h2,
+.goal-flow-card .simple-header { color: #f2f3f4; }
+
+.map-copy,
+.goal-preview,
+.review-preview,
+.goal-flow-shell .answer-question { color: rgba(232, 237, 241, .78); }
+
+.text-button,
+.pill-button,
+.wide-button,
+.round-nav-button {
+  border: 1px solid rgba(221, 230, 241, .18);
+  background: rgba(235, 241, 244, .1);
+  color: #f2f3f4;
+  font-family: "DM Sans", sans-serif;
+}
+
+.pill-button:hover,
+.wide-button:hover { background: rgba(235, 241, 244, .2); }
+
+.goal-flow-shell .answer-question { border-color: rgba(221, 230, 241, .2); }
+
+.goal-flow-shell .answer-option:hover,
+.goal-flow-shell .answer-option.is-selected {
+  background: rgba(235, 241, 244, .18);
+  color: #fff;
+}
+
+.goal-flow-shell .answer-dock {
+  border-top: 1px solid rgba(221, 230, 241, .14);
+  background: rgba(7, 9, 11, .86);
+}
+
+.goal-flow-shell .answer-entry-row textarea {
+  color: #f2f3f4;
+  caret-color: #fff;
+}
+
+.goal-flow-shell .answer-entry-row textarea::placeholder { color: rgba(232, 237, 241, .48); }
+
+.review-note {
+  border: 1px solid rgba(221, 230, 241, .16);
+  background: rgba(235, 241, 244, .08);
+  color: #f2f3f4;
+}
+
+.missions-shell.theme-dark,
+.records-shell.theme-dark {
+  background: radial-gradient(ellipse at 50% 42%, #292d31 0, #1a1d20 72%);
+  color: #f2f3f4;
+}
+
+.missions-shell.theme-dark .missions-frame,
+.records-shell.theme-dark .records-frame {
+  border: 1px solid rgba(221, 230, 241, .18);
+  border-radius: 22px;
+  background: rgba(20, 23, 26, .84);
+  box-shadow: 0 22px 80px rgba(0, 0, 0, .42), inset 0 1px rgba(255, 255, 255, .07);
+}
+
+.missions-shell.theme-dark .missions-header,
+.records-shell.theme-dark .records-header {
+  border-color: rgba(235, 241, 244, .14);
+  background: transparent;
+}
+
+.missions-shell.theme-dark .missions-header h1,
+.records-shell.theme-dark .records-header h1 {
+  color: #f2f3f4;
+  font: 500 1.7rem/1.1 "Cormorant Garamond", Georgia, serif;
+  letter-spacing: 0;
+}
+
+.missions-shell.theme-dark .missions-add-btn {
+  border: 1px solid rgba(221, 230, 241, .2);
+  background: rgba(235, 241, 244, .07);
+  color: #f2f3f4;
+  box-shadow: none;
+}
+
+.missions-redesign.theme-dark .mission-card {
+  overflow: visible;
+  border-color: rgba(221, 230, 241, .18);
+  background: linear-gradient(145deg, rgba(235, 241, 244, .075), rgba(235, 241, 244, .025));
+  box-shadow: inset 0 1px rgba(255, 255, 255, .045), 0 10px 28px rgba(0, 0, 0, .16);
+}
+
+.missions-redesign .mission-card.is-holding {
+  z-index: 2;
+  overflow: visible;
+}
+
+.missions-redesign.theme-dark .mission-card-completed {
+  border-color: rgba(221, 230, 241, .28);
+  background: rgba(235, 241, 244, .11);
+  opacity: 1;
+}
+
+.missions-redesign.theme-dark .mission-copy h2,
+.missions-redesign.theme-dark .mission-status-value { color: #f2f3f4; }
+
+.missions-redesign.theme-dark .mission-meta,
+.missions-redesign.theme-dark .mission-label { color: rgba(232, 237, 241, .56); }
+
+.missions-redesign.theme-dark .mission-rank { color: #d9e2e8; }
+
+.missions-redesign.theme-dark .mission-edit-btn {
+  border-color: rgba(221, 230, 241, .18);
+  background: rgba(235, 241, 244, .06);
+  color: #e5eaed;
+}
+
+.missions-redesign.theme-dark .mission-expand-btn,
+.missions-redesign.theme-dark .mission-checklist-item { color: rgba(232, 237, 241, .72); }
+
+.missions-redesign.theme-dark .mission-checklist { border-color: rgba(235, 241, 244, .14); }
+
+.missions-redesign.theme-dark .mission-checklist-item input { accent-color: #d9e2e8; }
+
+.missions-redesign.theme-dark .mission-hold-outline {
+  opacity: 0;
+  overflow: visible;
+}
+
+.missions-redesign.theme-dark .mission-card.is-holding .mission-hold-outline { opacity: 1; }
+
+.missions-redesign.theme-dark .mission-hold-outline .mission-hold-route {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3px;
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.missions-redesign.theme-dark .mission-card.is-holding .mission-hold-route {
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, .8));
+}
+
+.missions-redesign.theme-dark .mission-hold-outline .mission-hold-dot {
+  fill: #fff;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.missions-redesign.theme-dark .mission-card.is-holding .mission-hold-dot {
+  opacity: 1;
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, .9));
+}
+
+.missions-redesign.theme-dark .mission-hold-hint { color: rgba(232, 237, 241, .58); }
+
+.missions-redesign.theme-dark .missions-nav-wrap { border-color: rgba(235, 241, 244, .14); }
+
+.missions-shell.theme-dark .bottom-nav,
+.records-shell.theme-dark .bottom-nav {
+  --nav-bg: rgba(7, 9, 11, .78);
+  --nav-border: rgba(235, 241, 244, .14);
+  --nav-active-bg: rgba(235, 241, 244, .1);
+  --nav-active-border: rgba(235, 241, 244, .2);
+  --nav-active-color: #f3f4f5;
+  --nav-muted-color: rgba(232, 237, 241, .52);
+  --nav-active-shadow: none;
+  --nav-active-text-shadow: none;
+  border-top-color: rgba(235, 241, 244, .14) !important;
+  background: rgba(7, 9, 11, .78) !important;
+}
+
+.missions-shell.theme-dark .bottom-nav .nav-icon,
+.missions-shell.theme-dark .bottom-nav .nav-label,
+.records-shell.theme-dark .bottom-nav .nav-icon,
+.records-shell.theme-dark .bottom-nav .nav-label { color: rgba(232, 237, 241, .52) !important; }
+
+.missions-shell.theme-dark .bottom-nav button[aria-current="page"] .nav-icon,
+.missions-shell.theme-dark .bottom-nav button[aria-current="page"] .nav-label,
+.records-shell.theme-dark .bottom-nav button[aria-current="page"] .nav-icon,
+.records-shell.theme-dark .bottom-nav button[aria-current="page"] .nav-label { color: #f3f4f5 !important; }
+
+.missions-shell.theme-dark .nav-indicator,
+.records-shell.theme-dark .nav-indicator { background: #d9e2e8; }
+
+.records-shell.theme-dark .records-panel { background: transparent; }
+
+.records-shell.theme-dark .records-tabs { background: transparent; }
+
+.records-shell.theme-dark .records-tabs button {
+  color: rgba(232, 237, 241, .56);
+  font-family: "DM Sans", sans-serif;
+}
+
+.records-shell.theme-dark .records-tabs button:hover,
+.records-shell.theme-dark .records-tabs button.active {
+  border-bottom-color: #d9e2e8;
+  background: rgba(235, 241, 244, .08);
+  color: #f2f3f4;
+  text-shadow: none;
+}
+
+.records-shell.theme-dark .record-card,
+.records-shell.theme-dark .record-gallery-card,
+.records-shell.theme-dark .growth-overview-card,
+.records-shell.theme-dark .growth-stat-card,
+.records-shell.theme-dark .progress-history-card,
+.records-shell.theme-dark .reflection-entry-card,
+.records-shell.theme-dark .reflection-empty-state {
+  border-color: rgba(221, 230, 241, .16);
+  border-radius: 15px;
+  background: rgba(235, 241, 244, .055);
+  box-shadow: inset 0 1px rgba(255, 255, 255, .035), 0 8px 26px rgba(0, 0, 0, .14);
+  color: #f2f3f4;
+}
+
+.records-shell.theme-dark .records-timeline .record-card,
+.records-shell.theme-dark .records-panel { color: #f2f3f4; }
+
+.records-shell.theme-dark .record-card-top,
+.records-shell.theme-dark .record-card p,
+.records-shell.theme-dark .record-gallery-card time,
+.records-shell.theme-dark .records-info,
+.records-shell.theme-dark .progress-section-heading > p,
+.records-shell.theme-dark .growth-goal,
+.records-shell.theme-dark .growth-empty-copy,
+.records-shell.theme-dark .progress-empty-copy,
+.records-shell.theme-dark .growth-stat-card > span:last-child,
+.records-shell.theme-dark .completion-history time,
+.records-shell.theme-dark .reflection-entry-body,
+.records-shell.theme-dark .reflection-connection { color: rgba(232, 237, 241, .65); }
+
+.records-shell.theme-dark .record-card h2,
+.records-shell.theme-dark .record-gallery-card h2,
+.records-shell.theme-dark .progress-section-heading h2,
+.records-shell.theme-dark .growth-overview-card h3,
+.records-shell.theme-dark .growth-stat-card > strong,
+.records-shell.theme-dark .progress-card-heading h3,
+.records-shell.theme-dark .reflection-entry-card h3,
+.records-shell.theme-dark .reflection-empty-state h3 { color: #f2f3f4; }
+
+.records-shell.theme-dark .progress-kicker,
+.records-shell.theme-dark .reflection-entry-meta,
+.records-shell.theme-dark .reflection-entry-meta time,
+.records-shell.theme-dark .reflection-empty-state p { color: rgba(232, 237, 241, .56); }
+
+.records-shell.theme-dark .growth-overview-card { background: rgba(235, 241, 244, .075); }
+
+.records-shell.theme-dark .growth-progress-label,
+.records-shell.theme-dark .growth-progress-label strong,
+.records-shell.theme-dark .completion-history strong { color: #e5eaed; }
+
+.records-shell.theme-dark .growth-progress-track { background: rgba(235, 241, 244, .12); }
+
+.records-shell.theme-dark .growth-progress-track span { background: #d9e2e8; }
+
+.records-shell.theme-dark .growth-goal strong { color: #fff; text-shadow: 0 0 6px rgba(255, 255, 255, .85), 0 0 14px rgba(255, 255, 255, .45); }
+
+.records-shell.theme-dark .reflection-entry-prompt { color: #b7d2be; }
+
+.records-shell.theme-dark .completion-history-dot,
+.records-shell.theme-dark .record-node { background: #d9e2e8; }
+
+.records-shell.theme-dark .record-node {
+  border-color: #d9e2e8;
+  box-shadow: 0 0 0 4px rgba(217, 226, 232, .12);
+}
+
+.records-shell.theme-dark .record-timeline-item:not(:last-child)::before { background: rgba(221, 230, 241, .2); }
+
+.records-shell.theme-dark .add-record-trigger {
+  border-color: rgba(221, 230, 241, .32);
+  color: #e5eaed;
+}
+
+.records-shell.theme-dark .records-empty-state,
+.records-shell.theme-dark .reflection-prompts,
+.records-shell.theme-dark .reflection-prompts button {
+  border-color: rgba(221, 230, 241, .15);
+  background: rgba(235, 241, 244, .045);
+  color: rgba(232, 237, 241, .75);
+}
+
+.records-shell.theme-dark .reflection-prompts button:hover { border-color: rgba(221, 230, 241, .36); color: #fff; }
+
+.records-shell.theme-dark .reflection-primary-action,
+.records-shell.theme-dark .reflection-empty-state button,
+.records-shell.theme-dark .record-ai button,
+.records-shell.theme-dark .add-record-submit {
+  border-color: #d9e2e8;
+  background: #d9e2e8;
+  color: #171a1d;
+}
+
+.records-shell.theme-dark .reflection-secondary-action,
+.records-shell.theme-dark .reflection-entry-actions button {
+  border-color: rgba(221, 230, 241, .2);
+  background: rgba(235, 241, 244, .06);
+  color: #e5eaed;
+}
+
+.records-shell.theme-dark .reflection-entry-actions button:last-child { color: #e5b7b7; }
+
+.records-shell.theme-dark .reflection-entry-actions button:hover,
+.records-shell.theme-dark .reflection-secondary-action:hover { background: rgba(235, 241, 244, .13); }
+
+.records-shell.theme-dark .reflection-prompts { background: rgba(235, 241, 244, .04); }
+
+.missions-shell.theme-dark .mission-type-overlay,
+.missions-shell.theme-dark .task-creation-overlay,
+.records-shell.theme-dark .record-create-overlay,
+.records-shell.theme-dark .progress-form-overlay,
+.home-redesign.theme-dark .quest-modal,
+.home-redesign.theme-dark .reflection-modal,
+.home-redesign.theme-dark .profile-sheet-backdrop,
+.home-redesign.theme-dark .why-matters-overlay {
+  background: rgba(0, 0, 0, .68);
+  backdrop-filter: blur(10px);
+}
+
+.missions-shell.theme-dark .mission-type-panel,
+.missions-shell.theme-dark .task-creation-panel,
+.records-shell.theme-dark .record-create-panel,
+.records-shell.theme-dark .progress-entry-form,
+.home-redesign.theme-dark .quest-modal-panel,
+.home-redesign.theme-dark .reflection-modal-panel,
+.home-redesign.theme-dark .profile-sheet,
+.home-redesign.theme-dark .why-matters-sheet {
+  border: 1px solid rgba(221, 230, 241, .18);
+  background: rgba(25, 28, 31, .97);
+  color: #f2f3f4;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .42);
+}
+
+.missions-shell.theme-dark .mission-type-panel h2,
+.missions-shell.theme-dark .task-creation-panel h2,
+.records-shell.theme-dark .record-create-panel h2,
+.records-shell.theme-dark .progress-entry-form h2,
+.home-redesign.theme-dark .quest-modal-panel h2,
+.home-redesign.theme-dark .profile-sheet-content h2,
+.home-redesign.theme-dark .profile-account-heading,
+.home-redesign.theme-dark .why-matters-sheet h2,
+.home-redesign.theme-dark .why-matters-sheet h3 { color: #f2f3f4; }
+
+.missions-shell.theme-dark .mission-type-btn,
+.missions-shell.theme-dark .mission-type-close,
+.missions-shell.theme-dark .task-creation-actions button,
+.records-shell.theme-dark .record-create-top button,
+.records-shell.theme-dark .record-mode-tabs button,
+.records-shell.theme-dark .progress-form-top button,
+.home-redesign.theme-dark .quest-modal-close,
+.home-redesign.theme-dark .profile-sheet-close { color: #e5eaed; }
+
+.missions-shell.theme-dark .mission-type-btn,
+.missions-shell.theme-dark .task-creation-panel input,
+.missions-shell.theme-dark .task-creation-panel textarea,
+.missions-shell.theme-dark .task-creation-panel select,
+.records-shell.theme-dark .record-create-panel input,
+.records-shell.theme-dark .record-create-panel textarea,
+.records-shell.theme-dark .progress-entry-form input,
+.records-shell.theme-dark .progress-entry-form textarea,
+.records-shell.theme-dark .progress-entry-form select,
+.records-shell.theme-dark .record-upload,
+.home-redesign.theme-dark .profile-sheet input {
+  border-color: rgba(221, 230, 241, .2);
+  background: rgba(7, 9, 11, .66);
+  color: #f2f3f4;
+}
+
+.missions-shell.theme-dark .task-creation-panel input::placeholder,
+.missions-shell.theme-dark .task-creation-panel textarea::placeholder,
+.records-shell.theme-dark .record-create-panel input::placeholder,
+.records-shell.theme-dark .record-create-panel textarea::placeholder,
+.records-shell.theme-dark .progress-entry-form input::placeholder,
+.records-shell.theme-dark .progress-entry-form textarea::placeholder { color: rgba(232, 237, 241, .42); }
+
+.missions-shell.theme-dark .task-calendar-header,
+.missions-shell.theme-dark .task-calendar-grid,
+.missions-shell.theme-dark .task-checklist-saved {
+  border-color: rgba(221, 230, 241, .18);
+  background: rgba(7, 9, 11, .5);
+  color: #e5eaed;
+}
+
+.records-shell.theme-dark .progress-kind-switch button {
+  border-color: rgba(221, 230, 241, .18);
+  background: rgba(7, 9, 11, .5);
+  color: rgba(232, 237, 241, .75);
+}
+
+.records-shell.theme-dark .progress-kind-switch button.active {
+  border-color: rgba(221, 230, 241, .36);
+  background: rgba(235, 241, 244, .12);
+  color: #fff;
+}
+
+.records-shell.theme-dark .record-icon-picker button {
+  display: grid;
+  place-items: center;
+  background: rgba(7, 9, 11, .5);
+  color: #f2f3f4;
+}
+
+.records-shell.theme-dark .record-icon-picker button.selected { border-color: #d9e2e8; background: rgba(235, 241, 244, .12); }
+
+.records-shell.theme-dark .record-icon-glyph {
+  display: block;
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+}
+
+.records-shell.theme-dark .record-entry-icon {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  color: #d9e2e8;
+}
+
+.records-shell.theme-dark .record-gallery-icon .record-icon-glyph {
+  width: 42px;
+  height: 42px;
+}
+
+.records-shell.theme-dark .record-card-top .record-sparkle-glyph {
+  width: 20px;
+  height: 20px;
+  color: #d9e2e8;
+}
+
+.records-shell.theme-dark .record-ai button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+}
+
+.records-shell.theme-dark .record-sparkle-glyph {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.records-shell.theme-dark .records-empty-state > .record-sparkle-glyph {
+  width: 30px;
+  height: 30px;
+  margin: 0 auto;
+  color: #d9e2e8;
+}
+
+.records-shell.theme-dark .reflection-empty-sparkle {
+  width: 30px;
+  height: 30px;
+  color: rgba(217, 226, 232, .45);
+}
+
+.records-shell.theme-dark .record-upload-icon {
+  display: grid;
+  place-items: center;
+  font-size: 0;
+  color: #d9e2e8;
+}
+
+.records-shell.theme-dark .record-photo-glyph {
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+
+.records-shell.theme-dark .record-upload { border-style: dashed; }
+
+.records-shell.theme-dark .records-storage-error,
+.records-shell.theme-dark .progress-storage-error,
+.records-shell.theme-dark .progress-save-notice {
+  border-color: rgba(221, 230, 241, .18);
+  background: rgba(235, 241, 244, .07);
+  color: #e5eaed;
+}
+
+.home-redesign.theme-dark .profile-sheet-content,
+.home-redesign.theme-dark .why-matters-sheet { color: #e5eaed; }
+
+.home-redesign.theme-dark .profile-sheet .guest-account-card {
+  border-color: rgba(221, 230, 241, .16);
+  background: rgba(235, 241, 244, .05);
+  color: #e5eaed;
+}
+
+.home-redesign.theme-dark .profile-sheet .guest-account-card p,
+.home-redesign.theme-dark .profile-sheet .guest-account-card li,
+.home-redesign.theme-dark .why-matters-sheet p { color: rgba(232, 237, 241, .68); }
+
+.home-redesign.theme-dark .profile-sheet .profile-account-details details { border-color: rgba(221, 230, 241, .15); }
+
+.home-redesign.theme-dark .profile-sheet .profile-account-details summary,
+.home-redesign.theme-dark .profile-sheet .profile-account-details label { color: #182b3a; }
+
+.home-redesign.theme-dark .profile-sheet .profile-account-details .profile-sheet-note { color: #243037; }
+
+.home-redesign.theme-dark .profile-sheet .profile-sheet-notice { color: #e5eaed; }
+
+.home-redesign.theme-dark .profile-sheet .profile-sheet-delete { color: #e5b7b7; }
+
+/* Darken the main reading text in light mode while preserving button contrast. */
+
+@media (prefers-reduced-motion: reduce) {
+  .missions-redesign .mission-hold-outline .mission-hold-dot { transition: none; }
+}
+
+

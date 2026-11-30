@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import ProgressScreen, { type QuestCompletion } from "./ProgressScreen";
+import LifeOSTutorial, { tutorialScreenForStep } from "./LifeOSTutorial";
+import { ACTIVE_GOAL_ID_KEY, archiveGoalAndActivate, clearArchivedGoalIndex, createGoalId, loadArchivedGoals, type ArchivedGoal } from "./goal-journeys";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -9,6 +12,118 @@ interface Answers {
 
 interface Props {
   answers: Answers;
+  tutorialReady?: boolean;
+  onStartNewGoal?: (previousGoalId: string) => void;
+  onRestoreGoal?: (goal: ArchivedGoal) => void;
+}
+
+const QUEST_TRACE_DURATION_MS = 1400;
+
+interface QuestTraceRadius {
+  x: number;
+  y: number;
+}
+
+interface QuestTraceGeometry {
+  width: number;
+  height: number;
+  borderTop: number;
+  borderLeft: number;
+  radii: {
+    topLeft: QuestTraceRadius;
+    topRight: QuestTraceRadius;
+    bottomRight: QuestTraceRadius;
+    bottomLeft: QuestTraceRadius;
+  };
+}
+
+function parseCornerRadius(value: string, width: number, height: number): QuestTraceRadius {
+  const [horizontal, vertical = horizontal] = value.trim().split(/\s+/);
+  const toPixels = (component: string, size: number) => {
+    const number = Number.parseFloat(component);
+    return component.endsWith("%") ? number * size / 100 : number;
+  };
+  return {
+    x: toPixels(horizontal, width),
+    y: toPixels(vertical, height),
+  };
+}
+
+function getQuestTracePath(geometry: QuestTraceGeometry) {
+  const { width, height, radii } = geometry;
+  return `M ${radii.topLeft.x} 0 H ${width - radii.topRight.x} A ${radii.topRight.x} ${radii.topRight.y} 0 0 1 ${width} ${radii.topRight.y} V ${height - radii.bottomRight.y} A ${radii.bottomRight.x} ${radii.bottomRight.y} 0 0 1 ${width - radii.bottomRight.x} ${height} H ${radii.bottomLeft.x} A ${radii.bottomLeft.x} ${radii.bottomLeft.y} 0 0 1 0 ${height - radii.bottomLeft.y} V ${radii.topLeft.y} A ${radii.topLeft.x} ${radii.topLeft.y} 0 0 1 ${radii.topLeft.x} 0 Z`;
+}
+
+function measureQuestTraceGeometry(element: HTMLElement): QuestTraceGeometry | null {
+  const bounds = element.getBoundingClientRect();
+  const styles = window.getComputedStyle(element);
+  const borders = {
+    top: Number.parseFloat(styles.borderTopWidth),
+    right: Number.parseFloat(styles.borderRightWidth),
+    bottom: Number.parseFloat(styles.borderBottomWidth),
+    left: Number.parseFloat(styles.borderLeftWidth),
+  };
+  if (!Object.values(borders).every(Number.isFinite)) return null;
+
+  const width = bounds.width - (borders.left + borders.right) / 2;
+  const height = bounds.height - (borders.top + borders.bottom) / 2;
+  if (width <= 0 || height <= 0) return null;
+
+  const outerRadii = {
+    topLeft: parseCornerRadius(styles.borderTopLeftRadius, bounds.width, bounds.height),
+    topRight: parseCornerRadius(styles.borderTopRightRadius, bounds.width, bounds.height),
+    bottomRight: parseCornerRadius(styles.borderBottomRightRadius, bounds.width, bounds.height),
+    bottomLeft: parseCornerRadius(styles.borderBottomLeftRadius, bounds.width, bounds.height),
+  };
+  if (!Object.values(outerRadii).every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) return null;
+
+  const radii = {
+    topLeft: {
+      x: Math.max(0, outerRadii.topLeft.x - borders.left / 2),
+      y: Math.max(0, outerRadii.topLeft.y - borders.top / 2),
+    },
+    topRight: {
+      x: Math.max(0, outerRadii.topRight.x - borders.right / 2),
+      y: Math.max(0, outerRadii.topRight.y - borders.top / 2),
+    },
+    bottomRight: {
+      x: Math.max(0, outerRadii.bottomRight.x - borders.right / 2),
+      y: Math.max(0, outerRadii.bottomRight.y - borders.bottom / 2),
+    },
+    bottomLeft: {
+      x: Math.max(0, outerRadii.bottomLeft.x - borders.left / 2),
+      y: Math.max(0, outerRadii.bottomLeft.y - borders.bottom / 2),
+    },
+  };
+  const radiusScale = Math.min(
+    1,
+    width / Math.max(width, radii.topLeft.x + radii.topRight.x),
+    width / Math.max(width, radii.bottomLeft.x + radii.bottomRight.x),
+    height / Math.max(height, radii.topLeft.y + radii.bottomLeft.y),
+    height / Math.max(height, radii.topRight.y + radii.bottomRight.y),
+  );
+  Object.values(radii).forEach((radius) => {
+    radius.x *= radiusScale;
+    radius.y *= radiusScale;
+  });
+
+  return {
+    width,
+    height,
+    borderTop: borders.top,
+    borderLeft: borders.left,
+    radii,
+  };
+}
+
+function setQuestTraceProgress(path: SVGPathElement, dot: SVGCircleElement, progress: number) {
+  const length = path.getTotalLength();
+  path.style.strokeDasharray = `${length} ${length}`;
+  path.style.strokeDashoffset = String(length * (1 - progress));
+  const point = path.getPointAtLength(length * progress);
+  dot.setAttribute("cx", String(point.x));
+  dot.setAttribute("cy", String(point.y));
+  return length;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -44,7 +159,6 @@ function getQuestData(answers: Answers) {
   return {
     title: goal,
     chapter: "Find the Opportunity",
-    chapterNumber: 1,
     nodes: [
       {
         title: isBusinessGoal ? "Talk to 3 potential customers" : "Define your direction",
@@ -152,14 +266,30 @@ function Connector({ fromX, toX, done }: { fromX: number; toX: number; done: boo
 // ─── Bottom Nav ───────────────────────────────────────────────────────────────
 
 const NAV_ITEMS = [
-  { icon: "⌖", label: "MISSIONS", destination: "MISSIONS" },
-  { icon: "⌂", label: "HOME", destination: "HOME" },
-  { icon: "◷", label: "RECORDS", destination: "RECORDS" },
+  { label: "MISSIONS", destination: "MISSIONS" },
+  { label: "HOME", destination: "HOME" },
+  { label: "RECORDS", destination: "RECORDS" },
 ];
 
 type Theme = "dark";
 
-function BottomNav({ active, onSelect, theme = "default" }: { active: string; onSelect: (label: string) => void; theme?: Theme }) {
+type ViewTransitionDocument = Document & {
+  startViewTransition?: (update: () => void) => unknown;
+};
+
+function NavIcon({ destination }: { destination: string }) {
+  const shared = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  if (destination === "MISSIONS") {
+    return <svg viewBox="0 0 24 24" {...shared}><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="5.4" /><circle cx="12" cy="12" r="2.2" /></svg>;
+  }
+  if (destination === "HOME") {
+    return <svg viewBox="0 0 24 24" {...shared}><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" /><path d="M9 21v-8h6v8" /></svg>;
+  }
+  return (
+    <svg viewBox="0 0 24 24" {...shared}><path d="M5 2h14v20H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" /><path d="M3 17h16" /></svg>
+  );
+}
+function BottomNav({ active, onSelect, theme = "dark" }: { active: string; onSelect: (label: string) => void; theme?: Theme }) {
   return (
     <nav className={`bottom-nav theme-${theme}`} aria-label="Main navigation" style={{
       display: "flex",
@@ -176,6 +306,7 @@ function BottomNav({ active, onSelect, theme = "default" }: { active: string; on
           <button
             key={item.destination}
             type="button"
+            data-tutorial-target={item.destination === "MISSIONS" ? "missions-nav" : undefined}
             aria-current={isActive ? "page" : undefined}
             onClick={() => onSelect(item.destination)}
             style={{
@@ -192,7 +323,7 @@ function BottomNav({ active, onSelect, theme = "default" }: { active: string; on
               gap: 3,
             }}
           >
-            <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+            <span className="nav-icon" aria-hidden="true"><NavIcon destination={item.destination} /></span>
             <span className="nav-label" style={{
               fontFamily: "var(--font-mono)",
               fontSize: "0.5rem",
@@ -211,153 +342,111 @@ function BottomNav({ active, onSelect, theme = "default" }: { active: string; on
   );
 }
 
-type ShopItem = { name: string; icon: string; rarity: string; description: string; price: number; image?: string };
-
-const SHOP_SECTIONS: { label: string; items: ShopItem[] }[] = [
-  { label: "FEATURED", items: [
-    { name: "XP BOOST", icon: "⚡", rarity: "A", description: "Accelerates your next mission and gets momentum moving again.", price: 80 },
-    { name: "STREAK SHIELD", icon: "🛡️", rarity: "S", description: "Protects one day of progress when real life interrupts the run.", price: 60 },
-    { name: "NEON FRAME", icon: "🔷", rarity: "B", description: "A bright profile frame for operators who keep showing up.", price: 100 },
-    { name: "CYBER CAT", icon: "🐱", rarity: "SS", description: "A small digital companion with an unusually sharp eye for patterns.", price: 150 },
-  ] },
-  { label: "ALL", items: [
-    { name: "XP BOOST", icon: "⚡", rarity: "A", description: "Accelerates your next mission and gets momentum moving again.", price: 80 },
-    { name: "STREAK SHIELD", icon: "🛡️", rarity: "S", description: "Protects one day of progress when real life interrupts the run.", price: 60 },
-    { name: "NEON FRAME", icon: "🔷", rarity: "B", description: "A bright profile frame for operators who keep showing up.", price: 100 },
-    { name: "CYBER CAT", icon: "🐱", rarity: "SS", description: "A small digital companion with an unusually sharp eye for patterns.", price: 150 },
-    { name: "FOCUS CORE", icon: "💠", rarity: "SSS", description: "A rare focus protocol for protecting your best working hours.", price: 240 },
-    { name: "RESTORE KIT", icon: "🔋", rarity: "C", description: "Recharges a tired system before the next meaningful push.", price: 45 },
-  ] },
-  { label: "ITEMS", items: [
-    { name: "XP BOOST", icon: "⚡", rarity: "A", description: "Accelerates your next mission and gets momentum moving again.", price: 80 },
-    { name: "RESTORE KIT", icon: "🔋", rarity: "C", description: "Recharges a tired system before the next meaningful push.", price: 45 },
-  ] },
-  { label: "ARMOR", items: [
-    { name: "STREAK SHIELD", icon: "🛡️", rarity: "S", description: "Protects one day of progress when real life interrupts the run.", price: 60 },
-    { name: "NEON FRAME", icon: "🔷", rarity: "B", description: "A bright profile frame for operators who keep showing up.", price: 100 },
-    { name: "FOCUS CORE", icon: "💠", rarity: "SSS", description: "A rare focus protocol for protecting your best working hours.", price: 240 },
-  ] },
-  { label: "PERSONAL", items: [] },
+type SparkPiece = { id: number; value: number; scatterX: number; scatterY: number };
+type SparkReward = { id: number; pieces: SparkPiece[]; total: number; origin: { x: number; y: number }; staggerMs: number; finale?: boolean };
+const SPARK_FLIGHT_MS = 1400;
+const SPARK_STAGGER_MS = 60;
+// Leave room for browser scheduling and rendering so the displayed total lands
+// comfortably within the requested two-second window.
+const SPARK_COUNT_UP_DURATION_MS = 1000;
+const SPARK_REWARD_HOLD_MS = 2000;
+const QUEST_COMPLETION_COMMENTS = [
+  "You have earned this moment.",
+  "The impossible just became possible.",
+  "A new milestone has been reached.",
+  "Your journey moves forward.",
+  "The path ahead is yours.",
+  "Another victory carved into your story.",
+  "This is what progress looks like.",
+  "You're becoming someone you once dreamed of being.",
+  "Every action is shaping who you become.",
+  "You didn't just complete a quest. You built a better version of yourself.",
+  "Your future self would be proud.",
+  "Small actions. Extraordinary transformation.",
+  "You're proving to yourself what you're capable of.",
+  "The person you're becoming is built by moments like this.",
+  "You are no longer just imagining it. You're doing it.",
+  "Growth doesn't happen by accident. You made it happen.",
+  "Your actions are speaking louder than your intentions.",
+  "That's how legends are made.",
+  "Keep that momentum.",
+  "You showed up. That's what matters.",
+  "Another promise kept.",
+  "Discipline in action.",
+  "You chose progress.",
+  "Stronger than yesterday.",
+  "You made it happen.",
+  "Proof that you can.",
+  "Consistency wins.",
+  "Keep building.",
+  "You should be proud of yourself.",
+  "One step at a time. You're getting there.",
+  "Every little victory matters.",
+  "Keep believing in your progress.",
+  "Well, look who's getting things done.",
+  "Someone's on a roll.",
+  "Your future self just sent a thank-you note.",
+  "Achievement unlocked. Not bad!",
+  "Look at you go!",
+  "Another one bites the dust.",
+  "Productivity looks good on you.",
+  "Okay, now we're talking.",
 ];
+const MISSION_SPARK_REWARDS: Record<string, number> = {
+  F: 2,
+  D: 4,
+  C: 6,
+  B: 8,
+  A: 10,
+  S: 12,
+  SSS: 15,
+};
 
-function ShopScreen({ theme, onNavigate }: { theme: Theme; onNavigate: (label: string) => void }) {
-  const [section, setSection] = useState("FEATURED");
-  const [selectedItem, setSelectedItem] = useState<ShopItem | null>(null);
-  const [personalItems, setPersonalItems] = useState<ShopItem[]>([]);
-  const [createItemOpen, setCreateItemOpen] = useState(false);
-  const [itemTitle, setItemTitle] = useState("");
-  const [itemDescription, setItemDescription] = useState("");
-  const [itemImage, setItemImage] = useState("");
-  const [itemPrice, setItemPrice] = useState("50");
-  const visibleItems = section === "PERSONAL" ? personalItems : SHOP_SECTIONS.find((entry) => entry.label === section)?.items || [];
-
-  const closeCreateItem = () => {
-    setCreateItemOpen(false);
-    setItemTitle("");
-    setItemDescription("");
-    setItemImage("");
-    setItemPrice("50");
-  };
-
-  const saveItem = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const title = itemTitle.trim();
-    const description = itemDescription.trim();
-    const price = Number(itemPrice);
-    if (!title || !description || !Number.isFinite(price) || price < 0) return;
-    setPersonalItems((current) => [...current, {
-      name: title.toUpperCase(),
-      icon: itemImage ? "" : "◇",
-      image: itemImage || undefined,
-      rarity: "CUSTOM",
-      description,
-      price: Math.round(price),
-    }]);
-    setSection("PERSONAL");
-    closeCreateItem();
-  };
-
-  const handleItemImage = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setItemImage(typeof reader.result === "string" ? reader.result : "");
-    reader.readAsDataURL(file);
-  };
-
-  return (
-    <div className={`shop-shell theme-${theme}`}>
-      <div className="scanlines" />
-      <div className="shop-frame">
-        <HudCorners bright size={22} />
-        <header className="shop-header">
-          <h1>SHOP</h1>
-          <div className="coin-balance"><span>🪙</span><strong>120</strong></div>
-        </header>
-        <nav className="shop-tabs" aria-label="Shop sections">
-          {SHOP_SECTIONS.map((entry) => (
-            <button key={entry.label} className={section === entry.label ? "active" : ""} type="button" onClick={() => setSection(entry.label)}>{entry.label}</button>
-          ))}
-        </nav>
-        <div className="shop-tools"><button type="button">▼ &nbsp; FILTER</button><button type="button" onClick={() => setCreateItemOpen(true)}>CREATE</button><button type="button">DEFAULT ▾</button></div>
-        <main className="shop-grid">
-          {visibleItems.map((item) => (
-            <button className="shop-item" key={item.name} type="button" onClick={() => setSelectedItem(item)}>
-              <span className="shop-item-dot" />
-              {item.image ? <img className="shop-item-image" src={item.image} alt="" /> : <span className="shop-item-icon">{item.icon}</span>}
-              <strong>{item.name}</strong>
-              <small>🪙 {item.price}</small>
-            </button>
-          ))}
-        </main>
-        {createItemOpen && (
-          <div className="shop-create-overlay" role="dialog" aria-modal="true" aria-labelledby="shop-create-title">
-            <form className="shop-create-panel" onSubmit={saveItem}>
-              <div className="task-creation-actions">
-                <button type="button" onClick={closeCreateItem}>CANCEL</button>
-                <button type="submit" disabled={!itemTitle.trim() || !itemDescription.trim()}>SAVE</button>
-              </div>
-              <h2 id="shop-create-title">ITEM CREATION</h2>
-              <label><span>ITEM TITLE:</span><input value={itemTitle} onChange={(event) => setItemTitle(event.target.value)} placeholder="TYPE HERE..." autoFocus /></label>
-              <label><span>DESCRIPTION:</span><textarea value={itemDescription} onChange={(event) => setItemDescription(event.target.value)} placeholder="TYPE HERE..." rows={3} /></label>
-              <label><span>IMAGE:</span><input type="file" accept="image/*" onChange={handleItemImage} /></label>
-              {itemImage && <img className="shop-create-preview" src={itemImage} alt="Item preview" />}
-              <label><span>COIN VALUE:</span><input type="number" min="0" step="1" value={itemPrice} onChange={(event) => setItemPrice(event.target.value)} /></label>
-            </form>
-          </div>
-        )}
-        {selectedItem && (
-          <div className="shop-detail-overlay" role="dialog" aria-modal="true">
-            <div className="shop-detail-panel">
-              <button className="shop-detail-close" type="button" aria-label="Close item details" onClick={() => setSelectedItem(null)}>×</button>
-              {selectedItem.image ? <img className="shop-detail-image" src={selectedItem.image} alt="" /> : <span className="shop-detail-icon">{selectedItem.icon}</span>}
-              <div className="eyebrow">ITEM DATABASE / {selectedItem.rarity}</div>
-              <h2>{selectedItem.name}</h2>
-              <div className="shop-rarity">RARITY: {selectedItem.rarity}</div>
-              <p>{selectedItem.description}</p>
-              <div className="shop-detail-price">🪙 {selectedItem.price} COINS</div>
-              <button className="shop-buy-btn" type="button" onClick={() => setSelectedItem(null)}>BUY</button>
-            </div>
-          </div>
-        )}
-        <BottomNav active="SHOP" onSelect={onNavigate} theme={theme} />
-      </div>
-    </div>
-  );
+function isPointWithinElement(element: HTMLElement, x: number, y: number) {
+  const bounds = element.getBoundingClientRect();
+  return x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
 }
 
-function MissionsScreen({ theme, onNavigate }: { theme: Theme; onNavigate: (label: string) => void }) {
-  const initialMissions = [
+function makeSparkPieces(amount: number): SparkPiece[] {
+  const maxScatter = 56;
+  return Array.from({ length: amount }, (_, id) => {
+    const angle = (id / amount) * Math.PI * 2 + (Math.random() - .5) * .72;
+    const distance = maxScatter * (.55 + Math.random() * .45);
+    return {
+      id,
+      value: 1,
+      scatterX: Math.cos(angle) * distance,
+      scatterY: Math.sin(angle) * distance,
+    };
+  });
+}
+
+function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onNavigate: (label: string) => void; onEarnSparks: (pieces: SparkPiece[], source: HTMLElement | null) => void }) {
+  type ChecklistItem = { id: string; text: string; completed: boolean };
+  type Mission = {
+    id: string;
+    title: string;
+    category: string;
+    status: "Task" | "Habit" | "Daily";
+    rank: string;
+    checklist: ChecklistItem[];
+  };
+  const initialMissions: Mission[] = [
     { id: "math-homework", title: "MATH HOMEWORK", category: "ACADEMIC", status: "Task", rank: "B", checklist: [] },
     { id: "take-out-trash", title: "TAKE OUT TRASH", category: "LIFE", status: "Habit", rank: "F", checklist: [] },
     { id: "cold-shower", title: "COLD SHOWER", category: "HEALTH", status: "Daily", rank: "A", checklist: [] },
     { id: "return-library-book", title: "RETURN LIBRARY BOOK", category: "ACADEMIC", status: "Task", rank: "A", checklist: [] },
     { id: "get-a-plus-on-test", title: "GET A+ ON TEST", category: "ACADEMIC", status: "Task", rank: "SSS", checklist: [] },
   ];
-  const [missions, setMissions] = useState(initialMissions);
+  const [missions, setMissions] = useState<Mission[]>(initialMissions);
   const [completed, setCompleted] = useState<Record<string, boolean>>({});
   const [expandedMissions, setExpandedMissions] = useState<Record<string, boolean>>({});
   const [holdingMissionId, setHoldingMissionId] = useState<string | null>(null);
+  const missionCardRefs = useRef(new Map<string, HTMLElement>());
+  const missionTraceRefs = useRef(new Map<string, SVGSVGElement>());
+  const missionHoldFrameRef = useRef<number | null>(null);
+  const missionHoldingIdRef = useRef<string | null>(null);
+  const missionTraceCompleteRef = useRef(false);
   const [missionTypeModal, setMissionTypeModal] = useState(false);
   const [taskCreationModal, setTaskCreationModal] = useState(false);
   const [editingMissionId, setEditingMissionId] = useState<string | null>(null);
@@ -365,7 +454,7 @@ function MissionsScreen({ theme, onNavigate }: { theme: Theme; onNavigate: (labe
   const [taskTitle, setTaskTitle] = useState("");
   const [taskNotes, setTaskNotes] = useState("");
   const [taskChecklist, setTaskChecklist] = useState("");
-  const [taskChecklistItems, setTaskChecklistItems] = useState<{ id: string; text: string; completed: boolean }[]>([]);
+  const [taskChecklistItems, setTaskChecklistItems] = useState<ChecklistItem[]>([]);
   const [taskDifficulty, setTaskDifficulty] = useState("B");
   const [taskDueDate, setTaskDueDate] = useState("");
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
@@ -463,8 +552,23 @@ function MissionsScreen({ theme, onNavigate }: { theme: Theme; onNavigate: (labe
   };
 
   const toggleMissionCompletion = (id: string) => {
+    const mission = missions.find((current) => current.id === id);
+    if (!mission) return;
+
+    if (mission.status === "Task") {
+      setMissions((current) => current.filter((currentMission) => currentMission.id !== id));
+      setCompleted((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+      return;
+    }
+
     const wasCompleted = Boolean(completed[id]);
     setCompleted((current) => ({ ...current, [id]: !wasCompleted }));
+    if (mission.status === "Habit") return;
+
     setMissions((current) => {
       const index = current.findIndex((mission) => mission.id === id);
       if (index === -1) return current;
@@ -473,15 +577,91 @@ function MissionsScreen({ theme, onNavigate }: { theme: Theme; onNavigate: (labe
     });
   };
 
+  const resetMissionHold = (id: string) => {
+    if (missionHoldFrameRef.current !== null) {
+      window.cancelAnimationFrame(missionHoldFrameRef.current);
+      missionHoldFrameRef.current = null;
+    }
+    const svg = missionTraceRefs.current.get(id);
+    const path = svg?.querySelector(".mission-hold-route");
+    const dot = svg?.querySelector(".mission-hold-dot");
+    if (path instanceof SVGPathElement && dot instanceof SVGCircleElement) {
+      setQuestTraceProgress(path, dot, 0);
+    }
+    missionTraceCompleteRef.current = false;
+    missionHoldingIdRef.current = null;
+    setHoldingMissionId(null);
+  };
+
+  useEffect(() => () => {
+    if (missionHoldFrameRef.current !== null) {
+      window.cancelAnimationFrame(missionHoldFrameRef.current);
+    }
+  }, []);
+
   const startMissionHold = (id: string, event?: React.PointerEvent<HTMLElement>) => {
-    if ((event && event.button !== 0) || holdingMissionId !== null) return;
+    if ((event && event.button !== 0) || missionHoldingIdRef.current !== null || holdingMissionId !== null) return;
     if (event && (event.target as HTMLElement).closest("button, input, label")) return;
-    if (event) event.currentTarget.setPointerCapture(event.pointerId);
+
+    const card = missionCardRefs.current.get(id);
+    const svg = missionTraceRefs.current.get(id);
+    const path = svg?.querySelector(".mission-hold-route");
+    const dot = svg?.querySelector(".mission-hold-dot");
+    if (!card || !svg || !(path instanceof SVGPathElement) || !(dot instanceof SVGCircleElement)) return;
+
+    const geometry = measureQuestTraceGeometry(card);
+    if (!geometry) return;
+    svg.setAttribute("viewBox", `0 0 ${geometry.width} ${geometry.height}`);
+    svg.style.inset = "auto";
+    svg.style.left = `${-geometry.borderLeft / 2}px`;
+    svg.style.top = `${-geometry.borderTop / 2}px`;
+    svg.style.width = `${geometry.width}px`;
+    svg.style.height = `${geometry.height}px`;
+    path.setAttribute("d", getQuestTracePath(geometry));
+    setQuestTraceProgress(path, dot, 0);
+
+    missionHoldingIdRef.current = id;
+    missionTraceCompleteRef.current = false;
     setHoldingMissionId(id);
+
+    let startedAt: number | null = null;
+    const drawTrace = (timestamp: number) => {
+      if (missionHoldingIdRef.current !== id) return;
+      if (startedAt === null) startedAt = timestamp;
+      const progress = Math.min(1, (timestamp - startedAt) / QUEST_TRACE_DURATION_MS);
+      setQuestTraceProgress(path, dot, progress);
+
+      if (progress === 1) {
+        missionTraceCompleteRef.current = true;
+        missionHoldFrameRef.current = null;
+      } else {
+        missionHoldFrameRef.current = window.requestAnimationFrame(drawTrace);
+      }
+    };
+
+    missionHoldFrameRef.current = window.requestAnimationFrame(drawTrace);
+  };
+
+  const finishMissionHold = (event?: React.PointerEvent<HTMLElement>) => {
+    const id = missionHoldingIdRef.current;
+    if (id === null) return;
+    const card = missionCardRefs.current.get(id);
+    const releasedOnCard = !event || Boolean(card && isPointWithinElement(card, event.clientX, event.clientY));
+    const completedTrace = missionTraceCompleteRef.current && releasedOnCard;
+    resetMissionHold(id);
+    if (completedTrace) {
+      const mission = missions.find((current) => current.id === id);
+      const earnsReward = mission && (mission.status === "Task" || !completed[id]);
+      toggleMissionCompletion(id);
+      if (mission && earnsReward) {
+        onEarnSparks(makeSparkPieces(MISSION_SPARK_REWARDS[mission.rank.toUpperCase()] ?? 2), card ?? null);
+      }
+    }
   };
 
   const cancelMissionHold = () => {
-    setHoldingMissionId(null);
+    const id = missionHoldingIdRef.current;
+    if (id !== null) resetMissionHold(id);
   };
 
   return (
@@ -489,7 +669,7 @@ function MissionsScreen({ theme, onNavigate }: { theme: Theme; onNavigate: (labe
       <div className="scanlines" />
       <div className="missions-frame">
         <header className="missions-header">
-          <h1>MISSIONS</h1>
+          <h1 data-tutorial-target="missions-heading">MISSIONS</h1>
           <button type="button" className="missions-add-btn" aria-label="Add mission" onClick={openMissionTypeModal}>+</button>
         </header>
 
@@ -548,20 +728,21 @@ function MissionsScreen({ theme, onNavigate }: { theme: Theme; onNavigate: (labe
           {missions.map((mission) => (
             <article
               key={mission.id}
+              ref={(element) => {
+                if (element) missionCardRefs.current.set(mission.id, element);
+                else missionCardRefs.current.delete(mission.id);
+              }}
               className={`mission-card${completed[mission.id] ? " mission-card-completed" : ""}${holdingMissionId === mission.id ? " is-holding" : ""}${mission.checklist.length ? " mission-card-has-checklist" : ""}`}
+              data-tutorial-target={mission.id === "math-homework" ? "mission-card" : undefined}
               tabIndex={0}
               onPointerDown={(event) => startMissionHold(mission.id, event)}
-              onPointerUp={cancelMissionHold}
+              onPointerMove={(event) => {
+                if (missionHoldingIdRef.current === mission.id && !isPointWithinElement(event.currentTarget, event.clientX, event.clientY)) cancelMissionHold();
+              }}
+              onPointerLeave={cancelMissionHold}
+              onPointerUp={(event) => finishMissionHold(event)}
               onPointerCancel={cancelMissionHold}
               onLostPointerCapture={cancelMissionHold}
-              onAnimationEnd={(event) => {
-                if (event.target === event.currentTarget.querySelector(".mission-hold-outline path")
-                  && event.animationName === "quest-outline-draw"
-                  && holdingMissionId === mission.id) {
-                  setHoldingMissionId(null);
-                  toggleMissionCompletion(mission.id);
-                }
-              }}
               onKeyDown={(event) => {
                 if (event.target === event.currentTarget && (event.key === " " || event.key === "Enter") && !event.repeat) {
                   event.preventDefault();
@@ -571,14 +752,25 @@ function MissionsScreen({ theme, onNavigate }: { theme: Theme; onNavigate: (labe
               onKeyUp={(event) => {
                 if (event.target === event.currentTarget && (event.key === " " || event.key === "Enter")) {
                   event.preventDefault();
-                  cancelMissionHold();
+                  finishMissionHold();
                 }
               }}
               onBlur={cancelMissionHold}
               onContextMenu={(event) => event.preventDefault()}
               aria-label={`Press and hold to ${completed[mission.id] ? "undo completion for" : "complete"} ${mission.title}`}
             >
-              <svg className="mission-hold-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M50 1 H94 Q99 1 99 6 V94 Q99 99 94 99 H6 Q1 99 1 94 V6 Q1 1 6 1 H50" /></svg>
+              <svg
+                ref={(element) => {
+                  if (element) missionTraceRefs.current.set(mission.id, element);
+                  else missionTraceRefs.current.delete(mission.id);
+                }}
+                className="mission-hold-outline"
+                viewBox="0 0 100 100"
+                aria-hidden="true"
+              >
+                <path className="mission-hold-route" d="M 19 0 H 81 A 19 19 0 0 1 100 19 V 81 A 19 19 0 0 1 81 100 H 19 A 19 19 0 0 1 0 81 V 19 A 19 19 0 0 1 19 0 Z" />
+                <circle className="mission-hold-dot" cx="19" cy="0" r="2.25" />
+              </svg>
               <div className="mission-card-main">
                 <div className="mission-copy"><h2>{mission.title}</h2></div>
                 <div className="mission-meta"><div className="mission-status-line"><span className="mission-label">Status:</span><span className="mission-status-value">{mission.status}</span></div><div className="mission-rank-line"><span className="mission-label">Rank:</span><span className="mission-rank">{mission.rank}</span></div></div>
@@ -598,15 +790,150 @@ function MissionsScreen({ theme, onNavigate }: { theme: Theme; onNavigate: (labe
   );
 }
 
+function SparkIcon({ className = "spark-icon" }: { className?: string }) {
+  return <svg className={className} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C13.2 8.4 15.6 10.8 24 12 15.6 13.2 13.2 15.6 12 24 10.8 15.6 8.4 13.2 0 12 8.4 10.8 10.8 8.4 12 0Z" fill="currentColor" /></svg>;
+}
+
+function getSparkAnimationTiming() {
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return { reducedMotion, flightMs: reducedMotion ? 100 : SPARK_FLIGHT_MS, staggerMs: reducedMotion ? 80 : SPARK_STAGGER_MS };
+}
+
+function SparkRewardPanel({ reward, balance, screenKey }: { reward: SparkReward | null; balance: number; screenKey: string }) {
+  const [panelLayout, setPanelLayout] = useState({ left: 12, top: 12, width: 238, targetX: 130, targetY: 42, screenLeft: 0, screenRight: window.innerWidth, screenTop: 0, screenBottom: window.innerHeight });
+  const { reducedMotion } = getSparkAnimationTiming();
+  useLayoutEffect(() => {
+    const updatePanelLayout = () => {
+      const screenSelector = screenKey === "MISSIONS"
+        ? ".missions-frame"
+        : screenKey === "RECORDS"
+          ? ".records-frame"
+          : ".home-frame";
+      const screen = document.querySelector<HTMLElement>(screenSelector);
+      const bounds = screen?.getBoundingClientRect();
+      if (!bounds || bounds.width <= 0) return;
+      const margin = Math.min(12, bounds.width / 2);
+      const width = Math.max(0, Math.min(168, bounds.width - margin * 2));
+      const left = Math.max(bounds.left + margin, bounds.right - margin - width);
+      const top = bounds.top + 12;
+      setPanelLayout({ left, top, width, targetX: left + width / 2, targetY: top + 24, screenLeft: bounds.left, screenRight: bounds.right, screenTop: bounds.top, screenBottom: bounds.bottom });
+    };
+    updatePanelLayout();
+    window.addEventListener("resize", updatePanelLayout);
+    window.addEventListener("scroll", updatePanelLayout, true);
+    window.visualViewport?.addEventListener("resize", updatePanelLayout);
+    window.visualViewport?.addEventListener("scroll", updatePanelLayout);
+    return () => {
+      window.removeEventListener("resize", updatePanelLayout);
+      window.removeEventListener("scroll", updatePanelLayout, true);
+      window.visualViewport?.removeEventListener("resize", updatePanelLayout);
+      window.visualViewport?.removeEventListener("scroll", updatePanelLayout);
+    };
+  }, [screenKey, reward?.id]);
+  return createPortal(<>
+    <aside className={`spark-reward-panel${reward ? " is-visible" : ""}${reward?.finale ? " is-finale" : ""}`} style={{ left: panelLayout.left, right: "auto", top: panelLayout.top, width: panelLayout.width }} aria-label={reward ? `${balance} of ${reward.total} Sparks earned` : "Sparks reward"} aria-live="polite" aria-atomic="true" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
+      <SparkIcon />
+      <div><span className="spark-reward-kicker">SPARKS EARNED</span><strong>{balance}</strong></div>
+    </aside>
+    {reward?.pieces.map((piece, index) => {
+      const flyerX = Math.max(panelLayout.screenLeft + 20, Math.min(panelLayout.screenRight - 20, reward.origin.x));
+      const flyerY = Math.max(panelLayout.screenTop + 20, Math.min(panelLayout.screenBottom - 20, reward.origin.y));
+      const scatterX = Math.max(panelLayout.screenLeft + 20, Math.min(panelLayout.screenRight - 20, flyerX + piece.scatterX)) - flyerX;
+      const scatterY = Math.max(panelLayout.screenTop + 20, Math.min(panelLayout.screenBottom - 20, flyerY + piece.scatterY)) - flyerY;
+      const style: CSSProperties & { "--spark-x": string; "--spark-y": string; "--spark-scatter-x": string; "--spark-scatter-y": string; "--spark-dx": string; "--spark-dy": string; "--spark-delay": string } = {
+        "--spark-x": `${flyerX}px`,
+        "--spark-y": `${flyerY}px`,
+        "--spark-scatter-x": `${scatterX}px`,
+        "--spark-scatter-y": `${scatterY}px`,
+        "--spark-dx": `${panelLayout.targetX - flyerX}px`,
+        "--spark-dy": `${panelLayout.targetY - flyerY}px`,
+        "--spark-delay": `${reducedMotion ? 0 : index * reward.staggerMs}ms`,
+      };
+      return <span key={`${reward.id}-${piece.id}`} className={`spark-flyer${reward.finale ? " is-finale" : ""}`} style={style} aria-hidden="true" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}><SparkIcon /><b>+{piece.value}</b></span>;
+    })}
+  </>, document.body);
+}
+
+function SparkleGlyph({ className = "record-sparkle-glyph" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m12 3 2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3Z" />
+      <path d="M19 2v4m-2-2h4M5 18v4m-2-2h4" />
+    </svg>
+  );
+}
+
+function FittedRecordTitle({ title, as = "h2" }: { title: string; as?: "h2" | "span" }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const inlineRef = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const element = headingRef.current ?? inlineRef.current;
+    if (!element) return;
+
+    const fitTitle = () => {
+      element.style.removeProperty("font-size");
+      const maxFontSize = Number.parseFloat(window.getComputedStyle(element).fontSize);
+      if (!Number.isFinite(maxFontSize)) return;
+
+      const minFontSize = Math.min(maxFontSize, 12);
+      let fontSize = maxFontSize;
+      while (fontSize > minFontSize && element.scrollWidth > element.clientWidth) {
+        fontSize = Math.max(minFontSize, fontSize - 0.5);
+        element.style.fontSize = `${fontSize}px`;
+      }
+    };
+
+    fitTitle();
+    const container = element.parentElement;
+    if (!container) return;
+
+    let observedWidth = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (Math.abs(width - observedWidth) < 0.5) return;
+      observedWidth = width;
+      fitTitle();
+    });
+    observer.observe(container);
+
+    let active = true;
+    void document.fonts.ready.then(() => {
+      if (active) fitTitle();
+    });
+
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [as, title]);
+
+  return as === "span"
+    ? <span ref={inlineRef} className="record-title" title={title}>{title}</span>
+    : <h2 ref={headingRef} className="record-title" title={title}>{title}</h2>;
+}
+
+function PhotoGlyph() {
+  return (
+    <svg className="record-photo-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9" r="1.5" />
+      <path d="m21 15-5-5L5 20" />
+    </svg>
+  );
+}
+
 type RecordEntry = {
   id: string;
   date: string;
   createdAt: string;
   title: string;
   description: string;
-  icon: string;
+  icon?: string;
   mode: "TEXT" | "IMAGE";
   image?: string;
+  category?: string;
+  relatedGoal?: string;
 };
 
 function isRecordEntry(value: unknown): value is RecordEntry {
@@ -618,9 +945,69 @@ function isRecordEntry(value: unknown): value is RecordEntry {
     && Number.isFinite(new Date(entry.createdAt).getTime())
     && typeof entry.title === "string"
     && typeof entry.description === "string"
-    && typeof entry.icon === "string"
+    && (entry.icon === undefined || typeof entry.icon === "string")
     && (entry.mode === "TEXT" || entry.mode === "IMAGE")
-    && (entry.image === undefined || typeof entry.image === "string");
+    && (entry.image === undefined || typeof entry.image === "string")
+    && (entry.category === undefined || typeof entry.category === "string")
+    && (entry.relatedGoal === undefined || typeof entry.relatedGoal === "string");
+}
+
+type JourneyReflection = {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  date?: string;
+  category?: string;
+  relatedQuest: string;
+};
+
+function isJourneyReflection(value: unknown): value is JourneyReflection {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Partial<JourneyReflection>;
+  return typeof entry.id === "string"
+    && typeof entry.title === "string"
+    && typeof entry.body === "string"
+    && typeof entry.createdAt === "string"
+    && Number.isFinite(new Date(entry.createdAt).getTime())
+    && typeof entry.relatedQuest === "string"
+    && (entry.date === undefined || typeof entry.date === "string")
+    && (entry.category === undefined || typeof entry.category === "string");
+}
+
+function loadJourneyReflections(userId: string) {
+  try {
+    const saved = window.localStorage.getItem(`lifeos-reflections-${userId}`);
+    if (!saved) return { entries: [] as JourneyReflection[], error: "" };
+    const parsed: unknown = JSON.parse(saved);
+    if (!Array.isArray(parsed) || !parsed.every(isJourneyReflection)) {
+      throw new Error("Saved reflections have an unexpected format.");
+    }
+    return { entries: parsed, error: "" };
+  } catch {
+    return { entries: [] as JourneyReflection[], error: "Your reflection milestones couldn't be loaded. Check this browser's storage and try again." };
+  }
+}
+
+function addDiscretionaryHyphens(text: string) {
+  return text.replace(/\S+/gu, (word) => Array.from(word).join("\u00ad"));
+}
+
+const DEVELOPMENT_CATEGORIES = ["Intellectual", "Physical", "Personal", "Social", "Creative", "Goal progress", "Life"] as const;
+
+function parseRecordDate(value: string, fallback: string) {
+  const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (isoDate) {
+    const parsed = new Date(Number(isoDate[1]), Number(isoDate[2]) - 1, Number(isoDate[3]), 12);
+    if (Number.isFinite(parsed.getTime())) return parsed;
+  }
+  const enGbDate = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+  if (enGbDate) {
+    const parsed = new Date(Number(enGbDate[3]), Number(enGbDate[2]) - 1, Number(enGbDate[1]), 12);
+    if (Number.isFinite(parsed.getTime())) return parsed;
+  }
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed : new Date(fallback);
 }
 
 type RecordsScreenProps = {
@@ -635,6 +1022,7 @@ type RecordsScreenProps = {
   progressPercent: number;
   completedQuestTitles: string[];
   completionHistory: QuestCompletion[];
+  sparks: number;
 };
 
 function RecordsScreen({
@@ -649,8 +1037,10 @@ function RecordsScreen({
   progressPercent,
   completedQuestTitles,
   completionHistory,
+  sparks,
 }: RecordsScreenProps) {
   const recordsStorageKey = `lifeos-records-${userId}`;
+  const starredEventsStorageKey = `lifeos-record-stars-${userId}`;
   const [initialData] = useState(() => {
     try {
       const saved = window.localStorage.getItem(recordsStorageKey);
@@ -666,19 +1056,109 @@ function RecordsScreen({
         error: "Your saved records couldn't be loaded. Check this browser's storage and try again.",
       };
     }
+
   });
+  const [initialStarredEvents] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(starredEventsStorageKey);
+      if (!saved) return { ids: [] as string[], error: "" };
+      const parsed: unknown = JSON.parse(saved);
+      if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === "string")) {
+        throw new Error("Saved starred events have an unexpected format.");
+      }
+      return { ids: parsed, error: "" };
+    } catch {
+      return { ids: [] as string[], error: "Your starred events couldn't be loaded. Check this browser's storage and try again." };
+    }
+  });
+  const [initialJourneyReflections] = useState(() => loadJourneyReflections(userId));
   const [records, setRecords] = useState<RecordEntry[]>(initialData.records);
-  const [storageError, setStorageError] = useState(initialData.error);
-  const [view, setView] = useState<"TIMELINE" | "GALLERY" | "PROGRESS">("TIMELINE");
+  const [storageError, setStorageError] = useState(initialData.error || initialStarredEvents.error || initialJourneyReflections.error);
+  const [starredEventIds, setStarredEventIds] = useState(initialStarredEvents.ids);
+  const [journeyReflections, setJourneyReflections] = useState(initialJourneyReflections.entries);
+  const [view, setView] = useState<"OVERVIEW" | "JOURNEY" | "EVIDENCE">("OVERVIEW");
+  const [recordsInfoOpen, setRecordsInfoOpen] = useState(false);
+  const recordsInfoRef = useRef<HTMLDivElement>(null);
   const [createRecordOpen, setCreateRecordOpen] = useState(false);
+  const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
   const [recordMode, setRecordMode] = useState<"TEXT" | "IMAGE">("TEXT");
-  const [recordDate, setRecordDate] = useState(() => new Date().toLocaleDateString("en-GB"));
+  const [recordDate, setRecordDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [recordTitle, setRecordTitle] = useState("");
   const [recordDescription, setRecordDescription] = useState("");
-  const [recordIcon, setRecordIcon] = useState("⭐");
   const [recordImage, setRecordImage] = useState("");
-  const icons = ["⭐", "🔥", "⚔️", "🌱", "💪", "🧠", "🏆", "⚡", "🎯", "🌈", "🛡️", "☀️"];
-  const signupDateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(signupDate));
+  const [recordCategory, setRecordCategory] = useState<string>("Personal");
+  const [recordGoal, setRecordGoal] = useState("");
+  const [selectedGalleryRecord, setSelectedGalleryRecord] = useState<RecordEntry | null>(null);
+
+  useEffect(() => {
+    if (!recordsInfoOpen) return;
+    const dismissOnOutsideClick = (event: MouseEvent) => {
+      if (event.target instanceof Node && !recordsInfoRef.current?.contains(event.target)) {
+        setRecordsInfoOpen(false);
+      }
+    };
+    document.addEventListener("click", dismissOnOutsideClick);
+    return () => document.removeEventListener("click", dismissOnOutsideClick);
+  }, [recordsInfoOpen]);
+
+  const journeyEvents = [
+    {
+      id: `signup-${userId}`,
+      title: "Your journey began",
+      description: "You joined LifeOS. Your story is yours to shape.",
+      date: signupDate,
+      category: "Life",
+      relatedGoal: "",
+      kind: "start" as const,
+      record: undefined,
+    },
+    ...completionHistory.map((completion, index) => ({
+      id: `completion-${completion.kind}-${completion.completedAt}-${index}`,
+      title: completion.kind === "chapter" ? "Chapter completed" : "Quest completed",
+      description: completion.title,
+      date: completion.completedAt,
+      category: "Goal progress",
+      relatedGoal: goal,
+      kind: "milestone" as const,
+      record: undefined,
+    })),
+    ...journeyReflections.map((entry) => ({
+      id: `reflection-${entry.id}`,
+      title: entry.title,
+      description: entry.body,
+      date: parseRecordDate(entry.date ?? entry.createdAt, entry.createdAt).toISOString(),
+      category: entry.category || "Personal",
+      relatedGoal: entry.relatedQuest.startsWith("Goal: ") ? entry.relatedQuest.slice(6) : entry.relatedQuest,
+      kind: "reflection" as const,
+      record: undefined,
+    })),
+    ...records.filter((record) => record.mode === "TEXT").map((record) => ({
+      id: record.id,
+      title: record.title,
+      description: record.description,
+      date: parseRecordDate(record.date, record.createdAt).toISOString(),
+      category: record.category || "Personal",
+      relatedGoal: record.relatedGoal || "",
+      kind: "record" as const,
+      record,
+    })),
+  ].sort((a, b) => parseRecordDate(a.date, a.date).getTime() - parseRecordDate(b.date, b.date).getTime());
+  const journeyGroups = journeyEvents.reduce<Array<{ month: string; events: typeof journeyEvents }>>((groups, event) => {
+    const date = parseRecordDate(event.date, event.date);
+    const month = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(date);
+    const group = groups[groups.length - 1];
+    if (group?.month === month) group.events.push(event);
+    else groups.push({ month, events: [event] });
+    return groups;
+  }, []);
+  const changeRecordsView = (nextView: typeof view) => {
+    if (nextView === "JOURNEY") {
+      const loaded = loadJourneyReflections(userId);
+      setJourneyReflections(loaded.entries);
+      if (loaded.error) setStorageError(loaded.error);
+    }
+    setView(nextView);
+  };
 
   useEffect(() => {
     if (!createRecordOpen) return;
@@ -689,40 +1169,116 @@ function RecordsScreen({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [createRecordOpen]);
 
+  useEffect(() => {
+    if (!selectedGalleryRecord) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedGalleryRecord(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [selectedGalleryRecord]);
+
   const resetRecordForm = () => {
     setCreateRecordOpen(false);
+    setEditingRecordId(null);
     setRecordMode("TEXT");
-    setRecordDate(new Date().toLocaleDateString("en-GB"));
+    setRecordDate(new Date().toISOString().slice(0, 10));
     setRecordTitle("");
     setRecordDescription("");
-    setRecordIcon("⭐");
     setRecordImage("");
+    setRecordCategory("Personal");
+    setRecordGoal("");
   };
 
-  const saveRecord = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!recordTitle.trim() || (recordMode === "TEXT" && !recordDescription.trim()) || (recordMode === "IMAGE" && !recordImage)) return;
+  const openRecordForm = (mode: "TEXT" | "IMAGE", record?: RecordEntry) => {
+    setStorageError("");
+    setEditingRecordId(record?.id ?? null);
+    setRecordMode(record?.mode ?? mode);
+    setRecordDate(record?.date ?? new Date().toISOString().slice(0, 10));
+    setRecordTitle(record?.title ?? "");
+    setRecordDescription(record?.description ?? "");
+    setRecordImage(record?.image ?? "");
+    setRecordCategory(record?.category ?? "Personal");
+    setRecordGoal(record?.relatedGoal ?? "");
+    setCreateRecordOpen(true);
+  };
+
+  const toggleStarredEvent = (id: string) => {
+    const nextStarredIds = starredEventIds.includes(id)
+      ? starredEventIds.filter((starredId) => starredId !== id)
+      : [...starredEventIds, id];
+    try {
+      window.localStorage.setItem(starredEventsStorageKey, JSON.stringify(nextStarredIds));
+      setStarredEventIds(nextStarredIds);
+      setStorageError("");
+    } catch {
+      setStorageError("This event couldn't be starred. Please check this browser's storage and try again.");
+    }
+  };
+
+  const savePersonalBestEvent = (event: { title: string; description: string; category: string; relatedGoal: string; date: string }) => {
+    const now = new Date();
     const nextRecord: RecordEntry = {
       id: `record-${globalThis.crypto.randomUUID()}`,
-      date: recordDate,
-      createdAt: new Date().toISOString(),
-      title: recordTitle.trim().toUpperCase(),
-      description: recordDescription.trim() || "Image record added to the archive.",
-      icon: recordIcon,
-      mode: recordMode,
-      image: recordImage || undefined,
+      date: event.date,
+      createdAt: now.toISOString(),
+      title: event.title.toUpperCase(),
+      description: event.description,
+      mode: "TEXT",
+      category: event.category,
+      relatedGoal: event.relatedGoal,
     };
     const nextRecords = [...records, nextRecord];
     try {
       window.localStorage.setItem(recordsStorageKey, JSON.stringify(nextRecords));
       setRecords(nextRecords);
       setStorageError("");
-      resetRecordForm();
     } catch {
-      setStorageError("This record couldn't be saved. The image may be too large for this browser's storage.");
+      setStorageError("The personal-best event couldn't be added to your Journey. Please check this browser's storage and try again.");
     }
   };
 
+  const saveRecord = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!recordTitle.trim() || (recordMode === "TEXT" && !recordDescription.trim()) || (recordMode === "IMAGE" && !recordImage)) return;
+    const existing = records.find((record) => record.id === editingRecordId);
+    const nextRecord: RecordEntry = {
+      id: existing?.id ?? `record-${globalThis.crypto.randomUUID()}`,
+      date: recordDate,
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+      title: recordTitle.trim().toUpperCase(),
+      description: recordDescription.trim() || "Image record added to the archive.",
+      mode: recordMode,
+      image: recordImage || undefined,
+      category: recordCategory,
+      relatedGoal: recordGoal,
+    };
+    const nextRecords = existing
+      ? records.map((record) => record.id === existing.id ? nextRecord : record)
+      : [...records, nextRecord];
+    try {
+      window.localStorage.setItem(recordsStorageKey, JSON.stringify(nextRecords));
+      setRecords(nextRecords);
+      setStorageError("");
+      resetRecordForm();
+    } catch {
+      setStorageError("This record couldn't be saved. Check this browser's storage and try again.");
+    }
+  };
+
+  const deleteRecord = (recordId: string) => {
+    const record = records.find((current) => current.id === recordId);
+    if (!record || !window.confirm(`Delete "${record.title}"? This can't be undone.`)) return;
+    const nextRecords = records.filter((current) => current.id !== recordId);
+    try {
+      window.localStorage.setItem(recordsStorageKey, JSON.stringify(nextRecords));
+      setRecords(nextRecords);
+      setSelectedGalleryRecord(null);
+      setStorageError("");
+    } catch {
+      setStorageError("This record couldn't be deleted. Check this browser's storage and try again.");
+    }
+  };
   const handleRecordImage = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -735,246 +1291,252 @@ function RecordsScreen({
     reader.readAsDataURL(file);
   };
 
-  const generateDescription = () => {
-    if (recordTitle.trim()) setRecordDescription(`A meaningful moment recorded while working toward ${recordTitle.trim().toLowerCase()}.`);
-  };
-
-  const renderRecordIcon = (record: RecordEntry) => record.image ? <img className="record-image-thumb" src={record.image} alt="" /> : <span>{record.icon}</span>;
-
   return (
     <div className={`records-shell theme-${theme}`}>
       <div className="scanlines" />
       <div className="records-frame">
         <HudCorners bright size={18} />
         <header className="records-header">
-          <div className="records-title-row"><h1>RECORDS</h1><span className="records-info">ⓘ</span></div>
-          <nav className="records-tabs" aria-label="Record views">
-            {(["TIMELINE", "GALLERY", "PROGRESS"] as const).map((tab) => <button key={tab} type="button" className={view === tab ? "active" : ""} onClick={() => setView(tab)}>{tab}</button>)}
+          <div className="records-title-row">
+            <h1>RECORDS</h1>
+            <div className="records-info-wrap" ref={recordsInfoRef}>
+              <button
+                type="button"
+                className="records-info"
+                aria-label="About Records"
+                aria-expanded={recordsInfoOpen}
+                aria-controls="records-info-popover"
+                onClick={() => setRecordsInfoOpen((open) => !open)}
+              >
+                ⓘ
+              </button>
+              <div id="records-info-popover" className="records-info-popover" role="status" hidden={!recordsInfoOpen}>
+                This place proves and acknowledges your achievements.
+              </div>
+            </div>
+          </div>
+          <nav className="records-tabs" data-tutorial-target="records-tabs" aria-label="Record views">
+            {(["OVERVIEW", "JOURNEY", "EVIDENCE"] as const).map((tab) => <button key={tab} type="button" className={view === tab ? "active" : ""} onClick={() => changeRecordsView(tab)}>{tab}</button>)}
           </nav>
         </header>
         <main className={`records-panel records-${view.toLowerCase()}`}>
-          {view === "TIMELINE" && (
-            <div className="records-timeline">
-              <article className="record-timeline-item signup-timeline-item">
-                <span className="record-node" />
-                <div className="record-card">
-                  <div className="record-card-top"><time dateTime={signupDate}>{signupDateLabel}</time><span aria-hidden="true">✳</span></div>
-                  <h2>YOUR JOURNEY BEGAN</h2>
-                  <p>You joined LifeOS. The next steps in your story are yours to add.</p>
-                </div>
-              </article>
-              {[...records].filter((record) => record.mode === "TEXT").sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((record) => (
-                <article className="record-timeline-item" key={record.id}>
-                  <span className="record-node" />
-                  <div className="record-card"><div className="record-card-top"><time>{record.date}</time>{renderRecordIcon(record)}</div><h2>{record.title}</h2><p>{record.description}</p></div>
-                </article>
-              ))}
-            </div>
-          )}
-          {view === "GALLERY" && (
-            records.some((record) => record.mode === "IMAGE") ? (
-              <div className="records-gallery">
-                {[...records].filter((record) => record.mode === "IMAGE").sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((record) => (
-                  <article className="record-gallery-card" key={record.id}>
-                    {record.image ? <img src={record.image} alt={record.title} /> : <div className="record-gallery-icon">{record.icon}</div>}
-                    <h2>{record.title}</h2><time>{record.date}</time>
-                  </article>
-                ))}
+          {view === "JOURNEY" && (
+            <section className="journey-view" aria-label="Journey">
+              <div className="journey-actions">
+                <button className="journey-add-event" type="button" onClick={() => openRecordForm("TEXT")}>+ Add a moment</button>
               </div>
-            ) : (
-              <div className="records-empty-state"><span aria-hidden="true">✳</span><h2>Your gallery is waiting</h2><p>Add an image to keep a meaningful moment close.</p></div>
-            )
+              {journeyGroups.length ? (
+                <div className="records-timeline">
+                  {journeyGroups.map((group) => (
+                    <section className="journey-month-group" key={group.month} aria-label={group.month}>
+                      <h3>{group.month}</h3>
+                      {group.events.map((journeyEvent) => (
+                        <article className="record-timeline-item" key={journeyEvent.id}>
+                          <span className={`record-node${journeyEvent.kind === "milestone" ? " is-milestone" : ""}`} />
+                          <div className="record-card">
+                            <div className="record-card-top">
+                              <time dateTime={journeyEvent.date}>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(parseRecordDate(journeyEvent.date, journeyEvent.date))}</time>
+                              <button
+                                type="button"
+                                className={`journey-star-button${starredEventIds.includes(journeyEvent.id) ? " is-starred" : ""}`}
+                                aria-label={`${starredEventIds.includes(journeyEvent.id) ? "Remove from" : "Add to"} starred events: ${journeyEvent.title}`}
+                                aria-pressed={starredEventIds.includes(journeyEvent.id)}
+                                onClick={() => toggleStarredEvent(journeyEvent.id)}
+                              >
+                                <span aria-hidden="true">{starredEventIds.includes(journeyEvent.id) ? "★" : "☆"}</span>
+                              </button>
+                            </div>
+                            {journeyEvent.kind === "milestone" && <span className="journey-event-type">LIFEOS MILESTONE</span>}
+                            {journeyEvent.kind === "reflection" && <span className="journey-event-type">REFLECTION</span>}
+                            <FittedRecordTitle title={journeyEvent.title} />
+                            <p>{journeyEvent.description}</p>
+                            {(journeyEvent.category || journeyEvent.relatedGoal) && (
+                              <div className="journey-event-tags">
+                                {journeyEvent.category && <span>{journeyEvent.category}</span>}
+                                {journeyEvent.relatedGoal && <span>Goal · {journeyEvent.relatedGoal}</span>}
+                              </div>
+                            )}
+                            {journeyEvent.record?.image && (
+                              <button type="button" className="journey-event-image" onClick={() => { if (journeyEvent.record) setSelectedGalleryRecord(journeyEvent.record); }}>
+                                <img src={journeyEvent.record.image} alt={`Evidence for ${journeyEvent.title}`} />
+                                <span>View evidence</span>
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      ))}
+                    </section>
+                  ))}
+                </div>
+              ) : (
+                <div className="records-empty-state">
+                  <h2>No moments yet</h2>
+                  <p>Add a moment to begin your Journey.</p>
+                </div>
+              )}
+              {!journeyEvents.some((item) => item.kind !== "start") && (
+                <p className="journey-empty-note">Your story is waiting to be written. Meaningful milestones and moments will gather here as you go.</p>
+              )}
+            </section>
           )}
-          {view === "PROGRESS" && (
+          {view === "EVIDENCE" && (
             <ProgressScreen
+              view="evidence"
               userId={userId}
               chapter={chapter}
               goal={goal}
               progressPercent={progressPercent}
               completedQuestTitles={completedQuestTitles}
               completionHistory={completionHistory}
+              sparks={sparks}
+              recordEntries={records}
+              onAddMemory={() => openRecordForm("IMAGE")}
+              onAddResult={() => openRecordForm("TEXT")}
+              onEditRecord={(recordId) => {
+                const record = records.find((item) => item.id === recordId);
+                if (record) openRecordForm(record.mode, record);
+              }}
+              onDeleteRecord={deleteRecord}
+            />
+          )}
+          {view === "OVERVIEW" && (
+            <ProgressScreen
+              view="overview"
+              userId={userId}
+              chapter={chapter}
+              goal={goal}
+              progressPercent={progressPercent}
+              completedQuestTitles={completedQuestTitles}
+              completionHistory={completionHistory}
+              sparks={sparks}
+              onPersonalBest={savePersonalBestEvent}
             />
           )}
           {[storageError, signupStorageError, progressStorageError].filter(Boolean).length > 0 && (
             <p className="records-storage-error" role="alert">{[storageError, signupStorageError, progressStorageError].filter(Boolean).join(" ")}</p>
           )}
-          {view !== "PROGRESS" && <button className="add-record-trigger" type="button" onClick={() => { setStorageError(""); setCreateRecordOpen(true); }}>+ &nbsp; ADD A NEW RECORD</button>}
         </main>
           {createRecordOpen && (
             <div className="record-create-overlay" role="presentation" onClick={resetRecordForm}>
               <form className="record-create-panel" role="dialog" aria-modal="true" aria-labelledby="new-record-title" onSubmit={saveRecord} onClick={(event) => event.stopPropagation()}>
                 <div className="record-create-top"><button type="button" onClick={resetRecordForm}>× CLOSE</button></div>
-                <div className="record-mode-tabs">
-                  <button type="button" className={recordMode === "TEXT" ? "active" : ""} onClick={() => setRecordMode("TEXT")}>TEXT RECORD</button>
-                  <button type="button" className={recordMode === "IMAGE" ? "active" : ""} onClick={() => setRecordMode("IMAGE")}>IMAGE RECORD</button>
-                </div>
-                <h2 id="new-record-title">NEW RECORD</h2>
+                <h2 id="new-record-title">{editingRecordId ? "Edit record" : recordMode === "TEXT" ? "Add a moment or result" : "Save a memory"}</h2>
                 {storageError && <p className="records-storage-error" role="alert">{storageError}</p>}
-                <label><span>DATE:</span><input value={recordDate} onChange={(event) => setRecordDate(event.target.value)} /></label>
-                <label><span>TITLE:</span><input value={recordTitle} onChange={(event) => setRecordTitle(event.target.value)} placeholder="TYPE HERE..." autoFocus /></label>
-                {recordMode === "TEXT" ? (
+                <label><span>DATE:</span><input type="date" value={recordDate} onChange={(event) => setRecordDate(event.target.value)} required /></label>
+                <label><span>TITLE:</span><input value={recordTitle} onChange={(event) => setRecordTitle(event.target.value)} placeholder="A moment worth remembering..." maxLength={90} autoFocus required /></label>
+                {recordMode === "TEXT" && (
                   <>
-                    <label><span>DESCRIPTION:</span><textarea value={recordDescription} onChange={(event) => setRecordDescription(event.target.value)} placeholder="TYPE HERE..." rows={4} /></label>
-                    <div className="record-ai"><span>OR START WITH A SUGGESTION</span><button type="button" onClick={generateDescription}>✨ &nbsp; USE A WRITING SUGGESTION</button></div>
-                    <label><span>ATTACH IMAGE (OPTIONAL):</span><input type="file" accept="image/*" onChange={handleRecordImage} /></label>
-                    {recordImage && <img className="record-image-attachment" src={recordImage} alt="Attachment preview" />}
+                    <label><span>WHAT HAPPENED?</span><textarea value={recordDescription} onChange={(event) => setRecordDescription(event.target.value)} placeholder="Describe what you learned, achieved or want to remember." rows={4} maxLength={2000} required /></label>
                   </>
-                ) : (
+                )}
+                <label>
+                  <span>DEVELOPMENT AREA</span>
+                  <select value={recordCategory} onChange={(event) => setRecordCategory(event.target.value)}>
+                    {DEVELOPMENT_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span>RELATED GOAL (OPTIONAL)</span>
+                  <select value={recordGoal} onChange={(event) => setRecordGoal(event.target.value)}>
+                    <option value="">No goal connection</option>
+                    {goal && <option value={goal}>{goal}</option>}
+                  </select>
+                </label>
+                {recordMode === "IMAGE" ? (
                   <div className="record-image-field">
                     <span>ADD IMAGE:</span>
                     <label className="record-upload">
                       <input type="file" accept="image/*" onChange={handleRecordImage} />
-                      {recordImage ? <img src={recordImage} alt="Upload preview" /> : <><span className="record-upload-icon">🌄</span><span>TAP TO UPLOAD PROOF IMAGE</span></>}
+                      {recordImage ? <img src={recordImage} alt="Upload preview" /> : <><span className="record-upload-icon"><PhotoGlyph /></span><span>TAP TO UPLOAD PROOF IMAGE</span></>}
+                    </label>
+                  </div>
+                ) : (
+                  <div className="record-image-field">
+                    <span>ADD AN IMAGE (OPTIONAL):</span>
+                    <label className="record-upload">
+                      <input type="file" accept="image/*" onChange={handleRecordImage} />
+                      {recordImage ? <img src={recordImage} alt="Upload preview" /> : <><span className="record-upload-icon"><PhotoGlyph /></span><span>ATTACH SUPPORTING EVIDENCE</span></>}
                     </label>
                   </div>
                 )}
-                <div className="record-icon-picker"><span>ICON:</span><div>{icons.map((icon) => <button type="button" className={recordIcon === icon ? "selected" : ""} key={icon} onClick={() => setRecordIcon(icon)}>{icon}</button>)}</div></div>
-                <button className="add-record-submit" type="submit" disabled={!recordTitle.trim() || (recordMode === "TEXT" ? !recordDescription.trim() : !recordImage)}>ADD RECORD ✓</button>
+                <button className="add-record-submit" type="submit" disabled={!recordTitle.trim() || (recordMode === "TEXT" ? !recordDescription.trim() : !recordImage)}>{editingRecordId ? "SAVE CHANGES" : recordMode === "TEXT" ? "SAVE RECORD" : "SAVE MEMORY"}</button>
               </form>
             </div>
           )}
         <BottomNav active="RECORDS" onSelect={onNavigate} theme={theme} />
       </div>
+      {selectedGalleryRecord && (
+        <div className="record-image-viewer" role="presentation" onClick={() => setSelectedGalleryRecord(null)}>
+          <section
+            className="record-image-viewer-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="record-image-viewer-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button type="button" className="record-image-viewer-close" onClick={() => setSelectedGalleryRecord(null)}>
+              Close
+            </button>
+            <div className="record-image-viewer-photo">
+              <img className="record-image-viewer-image" src={selectedGalleryRecord.image} alt={selectedGalleryRecord.title} />
+            </div>
+            <div className="record-image-viewer-caption">
+              <h2 id="record-image-viewer-title">{addDiscretionaryHyphens(selectedGalleryRecord.title)}</h2>
+              <time>{selectedGalleryRecord.date}</time>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
 
-function SettingsScreen({ theme, onNavigate, onSignOut }: { theme: Theme; onNavigate: (label: string) => void; onSignOut: () => void }) {
-  const [username, setUsername] = useState(() => (window.localStorage.getItem("lifeos-username") || "USERNAME").slice(0, 25));
-  const updateUsername = (value: string) => {
-    const next = value.trim().slice(0, 25) || "USERNAME";
-    setUsername(next);
-    window.localStorage.setItem("lifeos-username", next);
-  };
-
-  return <ProfileSettings username={username} onUsernameChange={updateUsername} theme={theme} onNavigate={onNavigate} onClose={() => onNavigate("HOME")} onSignOut={onSignOut} />;
-}
-
-function ProfileSettings({ username, onUsernameChange, theme, onNavigate, onClose, onSignOut }: { username: string; onUsernameChange: (value: string) => void; theme: Theme; onNavigate: (label: string) => void; onClose: () => void; onSignOut: () => void }) {
-  const [email, setEmail] = useState(() => window.localStorage.getItem("lifeos-email") || "operator@lifeos.app");
-  const [password, setPassword] = useState("");
-  const [editingEmail, setEditingEmail] = useState(false);
-  const [editingPassword, setEditingPassword] = useState(false);
-  const [showEmail, setShowEmail] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [font, setFont] = useState(() => window.localStorage.getItem("lifeos-font") || "ORBITRON / RAJDHANI");
-  const [language, setLanguage] = useState(() => window.localStorage.getItem("lifeos-language") || "ENGLISH");
-  const [timeZone, setTimeZone] = useState("SYSTEM DEFAULT");
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
-  const [dailyReminder, setDailyReminder] = useState(true);
-  const [reducedMotion, setReducedMotion] = useState(false);
-
-  const updateEmail = (value: string) => { setEmail(value); window.localStorage.setItem("lifeos-email", value); };
-  const languageCopy = language === "SPANISH" ? { profile: "INFORMACION DEL PERFIL", personalize: "PERSONALIZACION", languageTime: "IDIOMA Y HORA", notifications: "NOTIFICACIONES", accessibility: "ACCESIBILIDAD Y PRIVACIDAD", username: "NOMBRE DE USUARIO", email: "CORREO ELECTRONICO", password: "CONTRASENA", edit: "EDITAR", reveal: "MOSTRAR", hide: "OCULTAR", save: "GUARDAR", font: "SISTEMA DE FUENTE", sound: "PERFIL DE SONIDO", language: "IDIOMA", timeZone: "ZONA HORARIA" } : language === "FRENCH" ? { profile: "INFORMATIONS DU PROFIL", personalize: "PERSONNALISATION", languageTime: "LANGUE ET HEURE", notifications: "NOTIFICATIONS", accessibility: "ACCESSIBILITE ET CONFIDENTIALITE", username: "NOM D'UTILISATEUR", email: "E-MAIL", password: "MOT DE PASSE", edit: "MODIFIER", reveal: "AFFICHER", hide: "MASQUER", save: "ENREGISTRER", font: "SYSTEME DE POLICE", sound: "PROFIL SONORE", language: "LANGUE", timeZone: "FUSEAU HORAIRE" } : language === "GERMAN" ? { profile: "PROFILINFORMATIONEN", personalize: "PERSONALISIERUNG", languageTime: "SPRACHE UND ZEIT", notifications: "BENACHRICHTIGUNGEN", accessibility: "BARRIEREFREIHEIT UND DATENSCHUTZ", username: "BENUTZERNAME", email: "E-MAIL", password: "PASSWORT", edit: "BEARBEITEN", reveal: "ANZEIGEN", hide: "AUSBLENDEN", save: "SPEICHERN", font: "SCHRIFTSYSTEM", sound: "SOUNDPROFIL", language: "SPRACHE", timeZone: "ZEITZONE" } : { profile: "PROFILE INFORMATION", personalize: "PERSONALISATION", languageTime: "LANGUAGE & TIME", notifications: "NOTIFICATIONS", accessibility: "ACCESSIBILITY & PRIVACY", username: "USERNAME", email: "EMAIL", password: "PASSWORD", edit: "EDIT", reveal: "REVEAL", hide: "HIDE", save: "SAVE", font: "FONT SYSTEM", sound: "SOUND PROFILE", language: "LANGUAGE", timeZone: "TIME ZONE" };
-
-  useEffect(() => {
-    document.documentElement.lang = language === "SPANISH" ? "es" : language === "FRENCH" ? "fr" : language === "GERMAN" ? "de" : "en";
-    window.localStorage.setItem("lifeos-language", language);
-  }, [language]);
-
-  useEffect(() => {
-    const fontValues = font === "SHARE TECH / RAJDHANI"
-      ? { display: "'Share Tech Mono', monospace", body: "'Rajdhani', sans-serif", mono: "'Share Tech Mono', monospace" }
-      : font === "CLASSIC / SYSTEM"
-        ? { display: "Georgia, serif", body: "Georgia, serif", mono: "'Courier New', monospace" }
-        : { display: "'Orbitron', monospace", body: "'Rajdhani', sans-serif", mono: "'Share Tech Mono', monospace" };
-    document.documentElement.style.setProperty("--font-display", fontValues.display);
-    document.documentElement.style.setProperty("--font-body", fontValues.body);
-    document.documentElement.style.setProperty("--font-mono", fontValues.mono);
-    window.localStorage.setItem("lifeos-font", font);
-  }, [font]);
-
-  return <div className="profile-settings-overlay settings-screen">
-    <div className="profile-settings-page">
-      <header className="profile-settings-header"><div><div className="eyebrow">LIFEOS / SYSTEM SETTINGS</div><h2 id="profile-settings-title">SETTINGS</h2></div><button type="button" className="profile-settings-close" onClick={onClose}>× HOME</button></header>
-      <main className="profile-settings-content">
-        <section className="settings-section settings-profile-section"><div className="settings-section-heading"><div><span className="settings-section-index">01</span><h3>{languageCopy.profile}</h3></div><p>Manage the details connected to your LifeOS profile.</p></div><div className="settings-form-grid"><label><span>{languageCopy.username}</span><input value={username} maxLength={25} onChange={(event) => onUsernameChange(event.target.value.slice(0, 25))} /></label><div className="settings-account-row"><span>{languageCopy.email}</span>{editingEmail ? <input type="email" value={email} autoFocus onChange={(event) => updateEmail(event.target.value)} onBlur={() => setEditingEmail(false)} onKeyDown={(event) => { if (event.key === "Enter") setEditingEmail(false); }} /> : <strong>{showEmail ? email : `${email.slice(0, 4)}${email.length > 4 ? "********" : ""}${email.includes("@") ? email.slice(email.indexOf("@")) : ""}`}</strong>}<button type="button" className="settings-reveal" onClick={() => setShowEmail((current) => !current)}>{showEmail ? languageCopy.hide : languageCopy.reveal}</button><button type="button" className="settings-edit-button" onClick={() => setEditingEmail(true)}>{editingEmail ? languageCopy.save : languageCopy.edit}</button></div><div className="settings-account-row"><span>{languageCopy.password}</span>{editingPassword ? <input type={showPassword ? "text" : "password"} value={password} autoFocus placeholder="ENTER NEW PASSWORD" onChange={(event) => setPassword(event.target.value)} onBlur={() => setEditingPassword(false)} onKeyDown={(event) => { if (event.key === "Enter") setEditingPassword(false); }} /> : <strong>{password ? (showPassword ? password : "********") : "NOT SET"}</strong>}<button type="button" className="settings-reveal" onClick={() => setShowPassword((current) => !current)}>{showPassword ? languageCopy.hide : languageCopy.reveal}</button><button type="button" className="settings-edit-button" onClick={() => setEditingPassword(true)}>{editingPassword ? languageCopy.save : languageCopy.edit}</button></div></div><p className="settings-note">Your username is limited to 25 characters. Passwords are kept in this session until account security is connected.</p></section>
-        <section className="settings-section"><div className="settings-section-heading"><div><span className="settings-section-index">02</span><h3>PERSONALISATION</h3></div><p>Shape the visual system around the way you work.</p></div><div className="settings-inline-grid"><label><span>FONT SYSTEM</span><select value={font} onChange={(event) => setFont(event.target.value)}><option>ORBITRON / RAJDHANI</option><option>SHARE TECH / RAJDHANI</option><option>CLASSIC / SYSTEM</option></select></label><label><span>SOUND PROFILE</span><select value={soundEnabled ? "ON" : "OFF"} onChange={(event) => setSoundEnabled(event.target.value === "ON")}><option>ON</option><option>OFF</option></select></label></div></section>
-        <section className="settings-section"><div className="settings-section-heading"><div><span className="settings-section-index">03</span><h3>LANGUAGE &amp; TIME</h3></div><p>Set how dates, times, and system copy appear.</p></div><div className="settings-inline-grid"><label><span>LANGUAGE</span><select value={language} onChange={(event) => setLanguage(event.target.value)}><option>ENGLISH</option><option>SPANISH</option><option>FRENCH</option><option>GERMAN</option></select></label><label><span>TIME ZONE</span><select value={timeZone} onChange={(event) => setTimeZone(event.target.value)}><option>SYSTEM DEFAULT</option><option>UTC</option><option>US / EASTERN</option><option>US / PACIFIC</option><option>EUROPE / LONDON</option></select></label></div></section>
-        <section className="settings-section"><div className="settings-section-heading"><div><span className="settings-section-index">04</span><h3>NOTIFICATIONS</h3></div><p>Choose which signals are allowed to reach you.</p></div><div className="settings-toggle-list"><label className="settings-toggle"><span><strong>NOTIFICATIONS</strong><small>Allow LifeOS to send reminders and progress updates.</small></span><input type="checkbox" checked={notificationsEnabled} onChange={(event) => setNotificationsEnabled(event.target.checked)} /><i /></label><label className="settings-toggle"><span><strong>DAILY REMINDER</strong><small>Prompt me to check in and keep the journey moving.</small></span><input type="checkbox" checked={dailyReminder} onChange={(event) => setDailyReminder(event.target.checked)} /><i /></label><label className="settings-toggle"><span><strong>NOTIFICATION SOUNDS</strong><small>Play a sound when an alert or milestone arrives.</small></span><input type="checkbox" checked={soundEnabled} onChange={(event) => setSoundEnabled(event.target.checked)} /><i /></label></div></section>
-        <section className="settings-section"><div className="settings-section-heading"><div><span className="settings-section-index">05</span><h3>ACCESSIBILITY &amp; PRIVACY</h3></div><p>Control comfort, motion, and data preferences.</p></div><div className="settings-toggle-list"><label className="settings-toggle"><span><strong>REDUCE MOTION</strong><small>Use fewer animated transitions throughout the interface.</small></span><input type="checkbox" checked={reducedMotion} onChange={(event) => setReducedMotion(event.target.checked)} /><i /></label><button type="button" className="settings-action-row"><span><strong>DOWNLOAD MY DATA</strong><small>Export your profile and progress information.</small></span><b>→</b></button><button type="button" className="settings-action-row danger"><span><strong>DELETE PROFILE DATA</strong><small>Remove locally stored profile information.</small></span><b>→</b></button><button type="button" className="settings-action-row" onClick={onSignOut}><span><strong>SIGN OUT</strong><small>End this local session and keep your profile saved.</small></span><b>→</b></button></div></section>
-      </main>
-    </div>
-    <BottomNav active="SETTINGS" onSelect={onNavigate} theme={theme} />
-  </div>;
-}
-
-function AccountScreen({ theme, setTheme, onNavigate, onSignOut }: { theme: Theme; setTheme: (theme: Theme) => void; onNavigate: (label: string) => void; onSignOut: () => void }) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [username, setUsername] = useState(() => (window.localStorage.getItem("lifeos-username") || "USERNAME").slice(0, 25));
-  const [editingUsername, setEditingUsername] = useState(false);
-  const [usernameDraft, setUsernameDraft] = useState("");
-  const cancelUsernameEdit = useRef(false);
-  const [profileImage, setProfileImage] = useState(() => window.localStorage.getItem("lifeos-profile-image") || "");
-  const [accountOverlay, setAccountOverlay] = useState<"title" | "class" | "streak" | "abilities" | "inventory" | null>(null);
-  const [selectedTitle, setSelectedTitle] = useState("SUPER RUNNER");
-  const [selectedClass, setSelectedClass] = useState("MAGE");
-  const [growthPoints, setGrowthPoints] = useState(99999);
-  const [statValues, setStatValues] = useState<Record<string, number>>({ MIND: 1000, BODY: 1000, WILL: 1000, SPIRIT: 1000, INFLUENCE: 1000 });
-  const [abilitySlots, setAbilitySlots] = useState<(string | null)[]>(["BLADE FOCUS", null, null]);
-  const [inventorySlots, setInventorySlots] = useState<(string | null)[]>(["XP BOOST", "STREAK SHIELD", null, null, null]);
-  const [favoriteAbilities, setFavoriteAbilities] = useState<string[]>([]);
-  const [favoriteItems, setFavoriteItems] = useState<string[]>([]);
-  const [catalogSearch, setCatalogSearch] = useState("");
-  const [catalogSlot, setCatalogSlot] = useState(0);
-  const titles = [{ name: "SUPER RUNNER", description: "For operators who keep moving when the path gets difficult.", ability: "10% XP BOOST" }, { name: "FIRST STEP", description: "Awarded for beginning the journey and taking action.", ability: "5% STARTER XP" }, { name: "BOSS BREAKER", description: "Earned by overcoming a major challenge.", ability: "8% BOSS DAMAGE" }];
-  const classes = [{ name: "MAGE", description: "A strategic class built around focus and deliberate progress.", ability: "15% MP REGEN" }, { name: "RUNNER", description: "A momentum class for fast, consistent operators.", ability: "10% STREAK XP" }, { name: "GUARDIAN", description: "A resilient class built to protect long-term progress.", ability: "10% STREAK SHIELD" }];
-  const abilityCatalog = [{ name: "BLADE FOCUS", icon: "⚔️", rarity: "RARE", description: "Sharpens attention for the next meaningful action.", cooldown: "24 HOURS" }, { name: "XP SURGE", icon: "⚡", rarity: "EPIC", description: "Temporarily increases earned experience.", cooldown: "12 HOURS" }, { name: "SECOND WIND", icon: "🌬️", rarity: "RARE", description: "Restores momentum after an interrupted run.", cooldown: "48 HOURS" }, { name: "STREAK GUARD", icon: "🛡️", rarity: "LEGENDARY", description: "Protects a streak from one missed day.", cooldown: "7 DAYS" }, { name: "DEEP WORK", icon: "🧠", rarity: "EPIC", description: "Creates a focused window for difficult work.", cooldown: "24 HOURS" }];
-  const inventoryCatalog = [{ name: "XP BOOST", icon: "⚡", rarity: "A", description: "Accelerates the next mission.", cooldown: "ONE USE" }, { name: "STREAK SHIELD", icon: "🛡️", rarity: "S", description: "Protects one day of progress.", cooldown: "ONE USE" }, { name: "NEON FRAME", icon: "🔷", rarity: "B", description: "A bright profile frame.", cooldown: "PASSIVE" }, { name: "FOCUS CORE", icon: "💠", rarity: "SSS", description: "Protects your best working hours.", cooldown: "PASSIVE" }, { name: "RESTORE KIT", icon: "🔋", rarity: "C", description: "Recharges a tired system.", cooldown: "ONE USE" }];
-  const stats = [["🧠", "MIND"], ["💪", "BODY"], ["🔥", "WILL"], ["◎", "SPIRIT"], ["👥", "INFLUENCE"]];
-  const handleProfileImage = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") return;
-      setProfileImage(reader.result);
-      window.localStorage.setItem("lifeos-profile-image", reader.result);
-    };
-    reader.readAsDataURL(file);
-  };
-  const updateUsername = (value: string) => { const next = value.trim().slice(0, 25) || "USERNAME"; setUsername(next); window.localStorage.setItem("lifeos-username", next); setEditingUsername(false); };
-  const beginUsernameEdit = () => { cancelUsernameEdit.current = false; setUsernameDraft(username); setEditingUsername(true); };
-  const handleUsernameKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") updateUsername(usernameDraft);
-    if (event.key === "Escape") { cancelUsernameEdit.current = true; setEditingUsername(false); }
-  };
-  const spendGrowthPoint = (label: string) => { if (growthPoints <= 0) return; setGrowthPoints((current) => current - 1); setStatValues((current) => ({ ...current, [label]: current[label] + 1 })); };
-  const filteredCatalog = accountOverlay === "abilities" ? abilityCatalog.filter((item) => item.name.includes(catalogSearch.toUpperCase())) : inventoryCatalog.filter((item) => item.name.includes(catalogSearch.toUpperCase()));
-  const selectCatalogItem = (name: string) => { if (accountOverlay === "abilities") { setAbilitySlots((current) => current.map((slot, index) => index === catalogSlot ? name : slot)); } else { setInventorySlots((current) => current.map((slot, index) => index === catalogSlot ? name : slot)); } setAccountOverlay(null); setCatalogSearch(""); };
-  const openCatalog = (type: "abilities" | "inventory", slot = 0) => { setCatalogSlot(slot); setCatalogSearch(""); setAccountOverlay(type); };
-
-  return (
-    <div className={`account-shell theme-${theme}`}>
-      <div className="scanlines" />
-      <div className="account-frame">
-        <header className="account-main-header"><h1>PROFILE</h1><button type="button" className="account-settings-btn" aria-label="Open appearance settings" onClick={() => setSettingsOpen(true)}>⚙</button></header>
-        <main className="account-content">
-          <section className="account-profile hud-panel"><label className="account-avatar-upload" aria-label="Upload profile picture">{profileImage ? <img src={profileImage} alt="Profile" /> : <span>●</span>}<input type="file" accept="image/*" onChange={handleProfileImage} /></label><div className="account-identity">{editingUsername ? <input className="account-name-input" type="text" value={usernameDraft} maxLength={25} autoFocus aria-label="Username" onChange={(event) => setUsernameDraft(event.target.value)} onBlur={() => { if (cancelUsernameEdit.current) { cancelUsernameEdit.current = false; return; } updateUsername(usernameDraft); }} onKeyDown={handleUsernameKeyDown} /> : <button type="button" className="account-name-button" aria-label="Edit username" onClick={beginUsernameEdit}>{username}</button>}<span>LVL: 9999999</span><button type="button" className="account-detail-button" onClick={() => setAccountOverlay("title")}><b>TITLE:</b> {selectedTitle} <b>10% XP BOOST</b></button><button type="button" className="account-detail-button" onClick={() => setAccountOverlay("class")}><b>CLASS:</b> {selectedClass} <b>RANK:</b> SSS <b onClick={(event) => { event.stopPropagation(); setAccountOverlay("streak"); }}>STREAK:</b> 100 DAYS</button></div></section>
-          <section className="account-bars"><div><span>✚ &nbsp; HP</span><strong>9999999 / 9999999</strong><i><em /></i></div><div><span>✦ &nbsp; MP</span><strong>9999999 / 9999999</strong><i><em /></i></div></section>
-          <section className="account-stats-wrap"><div className="account-stats">{stats.map(([icon, label]) => <div key={label}><span>{icon}</span><b>{label}</b><strong>{statValues[label]}</strong><button type="button" onClick={() => spendGrowthPoint(label)} aria-label={`Increase ${label}`}>+</button></div>)}</div><div className="growth-card"><span>▰</span><small>AVAILABLE<br />GROWTH POINTS:</small><strong>{growthPoints}</strong></div></section>
-          <section><button type="button" className="account-section-title account-section-button" onClick={() => openCatalog("abilities", abilitySlots.length - 1)}>ABILITIES »</button><div className="ability-grid">{abilitySlots.map((ability, index) => { const item = abilityCatalog.find((entry) => entry.name === ability); return <button type="button" className="ability-slot" key={index} title={item ? `${item.name} / ${item.rarity} / ${item.description} / COOLDOWN: ${item.cooldown}` : "Empty ability slot"} onClick={() => openCatalog("abilities", index)}><span>{item?.icon || "⚔️"}</span>{item && favoriteAbilities.includes(item.name) && <small>♥</small>}</button>; })}</div></section>
-          <section><button type="button" className="account-section-title account-section-button" onClick={() => openCatalog("inventory", inventorySlots.length - 1)}>INVENTORY »</button><span className="account-subtitle">RECENTLY OBTAINED</span><div className="inventory-grid">{inventorySlots.map((itemName, index) => { const item = inventoryCatalog.find((entry) => entry.name === itemName); return <button type="button" className="inventory-slot" key={index} title={item ? `${item.name} / ${item.rarity} / ${item.description} / ${item.cooldown}` : "Empty inventory slot"} onClick={() => openCatalog("inventory", index)}>{item?.icon || "▣"}{item && favoriteItems.includes(item.name) && <small>♥</small>}</button>; })}</div></section>
-        </main>
-        <div className="account-nav"><BottomNav active="PROFILE" onSelect={onNavigate} theme={theme} /></div>
-        {settingsOpen && <ProfileSettings username={username} onUsernameChange={(value) => { const next = value.trim().slice(0, 25) || "USERNAME"; setUsername(next); window.localStorage.setItem("lifeos-username", next); }} onClose={() => setSettingsOpen(false)} onSignOut={onSignOut} />}
-        {accountOverlay && <div className="account-detail-overlay" role="dialog" aria-modal="true"><div className="account-detail-panel"><button type="button" className="account-settings-close" onClick={() => setAccountOverlay(null)}>× CLOSE</button>{accountOverlay === "title" && <><div className="eyebrow">PROFILE / TITLES</div><h2>CHOOSE TITLE</h2>{titles.map((title) => <button type="button" className={`account-choice${selectedTitle === title.name ? " active" : ""}`} key={title.name} onClick={() => { setSelectedTitle(title.name); setAccountOverlay(null); }}><strong>{title.name}</strong><span>{title.description}</span><small>ABILITY: {title.ability}</small></button>)}</>}{accountOverlay === "class" && <><div className="eyebrow">PROFILE / CLASSES</div><h2>CHOOSE CLASS</h2>{classes.map((entry) => <button type="button" className={`account-choice${selectedClass === entry.name ? " active" : ""}`} key={entry.name} onClick={() => { setSelectedClass(entry.name); setAccountOverlay(null); }}><strong>{entry.name}</strong><span>{entry.description}</span><small>ABILITY: {entry.ability}</small></button>)}</>}{accountOverlay === "streak" && <><div className="eyebrow">PROFILE / STREAK</div><h2>100 DAY STREAK</h2><p className="account-overlay-copy">You have shown up for 100 days. Keep the chain alive and protect the next milestone.</p><div className="streak-meter"><em /></div><div className="streak-milestones"><span>7 DAYS<br /><b>UNLOCKED</b></span><span>30 DAYS<br /><b>UNLOCKED</b></span><span>100 DAYS<br /><b>CURRENT</b></span></div></>}{(accountOverlay === "abilities" || accountOverlay === "inventory") && <><div className="eyebrow">PROFILE / {accountOverlay.toUpperCase()}</div><h2>{accountOverlay === "abilities" ? "ABILITY DATABASE" : "ITEM DATABASE"}</h2><input className="account-catalog-search" value={catalogSearch} onChange={(event) => setCatalogSearch(event.target.value)} placeholder="SEARCH..." />{filteredCatalog.map((item) => <button type="button" className="account-catalog-item" key={item.name} onClick={() => selectCatalogItem(item.name)}><span>{item.icon}</span><div><strong>{item.name}</strong><small>{item.rarity} / {item.cooldown}<br />{item.description}</small></div><button type="button" className="catalog-heart" onClick={(event) => { event.stopPropagation(); if (accountOverlay === "abilities") setFavoriteAbilities((current) => current.includes(item.name) ? current.filter((name) => name !== item.name) : [...current, item.name]); else setFavoriteItems((current) => current.includes(item.name) ? current.filter((name) => name !== item.name) : [...current, item.name]); }}>{(accountOverlay === "abilities" ? favoriteAbilities : favoriteItems).includes(item.name) ? "♥" : "♡"}</button></button>)}</>}</div></div>}
-      </div>
-    </div>
-  );
-}
-
-function QuestModal({ success, boss, error, onClose, onComplete }: { success: boolean; boss: boolean; error?: string; onClose: () => void; onComplete: () => void }) {
-  return (
-    <div className={`quest-modal${success ? " success" : ""}${boss ? " boss" : ""}`} role="dialog" aria-modal="true">
+function QuestModal({ success, boss, error, theme, comment, sparks, onClose, onComplete, onStartNewGoal }: { success: boolean; boss: boolean; error?: string; theme: Theme; comment: string; sparks: number; onClose: () => void; onComplete: () => void; onStartNewGoal: () => boolean }) {
+  return createPortal(
+    <div className={`quest-modal theme-${theme}${success ? " success" : ""}${boss ? " boss" : ""}`} role="dialog" aria-modal="true">
       <div className="quest-modal-panel">
         {!success && <button className="quest-modal-close" type="button" aria-label="Close quest" onClick={onClose}>×</button>}
-        <div className="eyebrow">{success ? (boss ? "CHAPTER CHALLENGE COMPLETE" : "PROGRESS RECORDED") : (boss ? "CHAPTER CHALLENGE" : "CURRENT QUEST")}</div>
+        {!success && <div className="eyebrow">{boss ? "CHAPTER CHALLENGE" : "CURRENT QUEST"}</div>}
         {error && <p className="progress-storage-error" role="alert">{error}</p>}
-        {success ? <h2>{boss ? "Chapter complete" : "Quest complete"}</h2> : <button className="complete-quest-btn" type="button" onClick={onComplete}>{boss ? "Complete chapter challenge" : "Mark quest complete"}</button>}
+        {success ? (
+          <QuestCompletionScreen boss={boss} comment={comment} sparks={sparks} onContinue={onClose} onStartNewGoal={onStartNewGoal} />
+        ) : <button className="complete-quest-btn" type="button" onClick={onComplete}>{boss ? "Complete chapter challenge" : "Mark quest complete"}</button>}
       </div>
+    </div>,
+    document.body,
+  );
+}
+
+function QuestCompletionConfetti({ journey }: { journey: boolean }) {
+  return (
+    <div className={journey ? "journey-finale-confetti" : "quest-completion-confetti"} aria-hidden="true">
+      {Array.from({ length: 36 }, (_, index) => (
+        <i key={index} style={{ left: `${(index * 37) % 100}%`, animationDelay: `${(index % 9) * -.34}s`, animationDuration: `${3 + (index % 4) * .55}s` }} />
+      ))}
     </div>
+  );
+}
+
+function QuestCompletionScreen({ boss, comment, sparks, onContinue, onStartNewGoal }: { boss: boolean; comment: string; sparks: number; onContinue: () => void; onStartNewGoal: () => boolean }) {
+  const [startGoalError, setStartGoalError] = useState("");
+  return (
+    <main className={`quest-completion-screen${boss ? " is-journey-finale" : " is-quest-finale"}`} aria-label={boss ? "Overall journey completion" : "Quest completion"}>
+      <QuestCompletionConfetti journey={boss} />
+      <div className="quest-celebration" key={comment}>
+        {boss ? <><div className="journey-finale-emblem" aria-hidden="true">✦</div><p className="journey-finale-kicker">OVERALL JOURNEY COMPLETE</p></> : <><div className="quest-completion-emblem" aria-hidden="true">✦</div><p className="quest-completion-kicker">QUEST COMPLETE</p></>}
+        <h1 className="quest-completion-heading">{boss ? "Journey Complete!" : "Quest Completed!"}</h1>
+        <blockquote className="quest-celebration-comment">{comment}</blockquote>
+        <div className="quest-celebration-sparks"><span aria-hidden="true">✦</span><strong>+{sparks}</strong><span>Sparks earned</span></div>
+        {boss ? <>
+          <p className="journey-new-goal-note">You can create another goal anytime from your profile.</p>
+          {startGoalError && <p className="journey-new-goal-error" role="alert">{startGoalError}</p>}
+          <button className="quest-celebration-continue" type="button" onClick={() => {
+            if (!onStartNewGoal()) setStartGoalError("Your completed journey couldn't be saved just now. Please try again.");
+          }}>Create a new goal <span aria-hidden="true">→</span></button>
+          <button className="journey-stay-button" type="button" onClick={onContinue}>Stay with this goal</button>
+        </> : <button className="quest-celebration-continue" type="button" onClick={onContinue}>Continue <span aria-hidden="true">→</span></button>}
+      </div>
+    </main>
   );
 }
 
@@ -988,93 +1550,14 @@ function ReflectionModal({ closing, onClose }: { closing: boolean; onClose: () =
   );
 }
 
-type CoachMessage = { role: "coach" | "user"; text: string };
-
-const COACH_WELCOME: CoachMessage = { role: "coach", text: "What's on your mind?\n\nYour advisor can help you understand your goals, work through obstacles, and decide what to do next." };
-const COACH_STARTERS = ["Help me clarify a goal", "I'm feeling stuck", "Help me make a plan", "Review my progress", "I have an idea"];
-
-function getCoachReply(message: string, answers: Answers) {
-  const text = message.toLowerCase();
-  const goal = typeof answers[1] === "string" ? answers[1] : "your current direction";
-  if (text.includes("stuck") || text.includes("obstacle")) return "Let's make the friction visible. What is the smallest part of this situation that feels blocked right now?";
-  if (text.includes("plan") || text.includes("next")) return `Let's turn ${goal.toLowerCase()} into a next move. What result would you like to have by the end of this week?`;
-  if (text.includes("progress") || text.includes("review")) return "A useful review looks for evidence, not judgment. What did you try, what changed, and where did momentum slow down?";
-  if (text.includes("idea")) return "Good ideas become useful when they meet a real need. Who would this help, and what is the smallest version you could test?";
-  return "I hear you. To understand this properly, what outcome matters most to you, and what is making it difficult today?";
-}
-
-function CoachPanel({ answers, onClose }: { answers: Answers; onClose: () => void }) {
-  const [messages, setMessages] = useState<CoachMessage[]>(() => {
-    try {
-      const saved = window.localStorage.getItem("lifeos-coach-messages");
-      return saved ? JSON.parse(saved) as CoachMessage[] : [COACH_WELCOME];
-    } catch { return [COACH_WELCOME]; }
-  });
-  const [draft, setDraft] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => { window.localStorage.setItem("lifeos-coach-messages", JSON.stringify(messages)); }, [messages]);
-
-  const send = (text = draft) => {
-    const next = text.trim();
-    if (!next || loading) return;
-    setDraft("");
-    setError("");
-    setMessages((current) => [...current, { role: "user", text: next }]);
-    setLoading(true);
-    window.setTimeout(() => {
-      try {
-        setMessages((current) => [...current, { role: "coach", text: getCoachReply(next, answers) }]);
-      } catch { setError("THE ADVISOR COULD NOT RESPOND. TRY AGAIN."); }
-      finally { setLoading(false); }
-    }, 450);
-  };
-
-  return <div className="feature-overlay" role="dialog" aria-modal="true" aria-labelledby="coach-title"><div className="feature-panel coach-panel"><header className="feature-header"><div><div className="eyebrow">LIFEOS / ADVISOR ONLINE</div><h2 id="coach-title">AI COACH</h2><p>YOUR PERSONAL ADVISOR</p></div><button className="feature-close" type="button" onClick={onClose}>×</button></header><div className="coach-messages">{messages.length === 1 && <div className="coach-intro-note">THINK · UNDERSTAND · PLAN</div>}{messages.map((message, index) => <div className={`coach-message ${message.role}`} key={`${message.role}-${index}`}><span className="eyebrow">{message.role === "coach" ? "COACH" : "YOU"}</span><p>{message.text}</p></div>)}{loading && <div className="coach-message coach"><span className="eyebrow">COACH</span><p className="typing">ADVISOR IS THINKING...</p></div>}</div>{messages.length === 1 && <div className="coach-starters">{COACH_STARTERS.map((starter) => <button type="button" key={starter} onClick={() => send(starter)}>{starter}<span>→</span></button>)}</div>}{error && <p className="feature-error">{error}</p>}<form className="coach-input-row" onSubmit={(event) => { event.preventDefault(); send(); }}><input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Tell your advisor what's on your mind..." disabled={loading} /><button className="cta-btn" type="submit" disabled={!draft.trim() || loading}>SEND →</button></form><div className="feature-footnote">OFFLINE ADVISOR PREVIEW · CONNECT AN AI SERVICE TO ENABLE LIVE RESPONSES</div></div></div>;
-}
-
-function AiChatScreen({ answers, theme, onNavigate }: { answers: Answers; theme: Theme; onNavigate: (label: string) => void }) {
-  return <div className="chat-screen-shell">
-    <CoachPanel answers={answers} onClose={() => onNavigate("HOME")} />
-    <BottomNav active="AI CHAT" onSelect={onNavigate} theme={theme} />
-  </div>;
-}
-
-type SideQuest = { id: string; title: string; description: string; purpose: string; objective: string; time: string; difficulty: string; reward: number; category: string; prompt: string };
-const SIDE_QUESTS: SideQuest[] = [
-  { id: "next-step", title: "CLARIFY YOUR NEXT STEP", description: "Turn one vague goal into a clear, actionable next step.", purpose: "Reduce uncertainty by naming the smallest useful move.", objective: "Write one sentence beginning with: My next step is...", time: "3 MIN", difficulty: "EASY", reward: 20, category: "DIRECTION", prompt: "My next step is..." },
-  { id: "one-minute", title: "EXPLAIN ONE IDEA", description: "Practise explaining something you know in one minute.", purpose: "Build confidence and notice where your thinking becomes unclear.", objective: "Explain one idea simply, as if speaking to a curious friend.", time: "5 MIN", difficulty: "EASY", reward: 25, category: "CONFIDENCE", prompt: "The idea I can explain is..." },
-  { id: "reset-space", title: "RESET ONE SPACE", description: "Make one small part of your environment easier to use.", purpose: "Remove a little friction from the place where you work or rest.", objective: "Choose one surface, drawer, or digital folder and reset it.", time: "10 MIN", difficulty: "EASY", reward: 30, category: "DISCIPLINE", prompt: "I reset... and it feels..." },
-  { id: "energy-check", title: "READ YOUR ENERGY", description: "Notice what is helping or draining your energy today.", purpose: "Spot a pattern you can respond to instead of pushing through blindly.", objective: "Name one energy source and one energy drain from today.", time: "4 MIN", difficulty: "EASY", reward: 20, category: "MIND", prompt: "My energy source is... My energy drain is..." },
-];
-
-type QuestProgress = Record<string, "active" | "completed">;
-function SideQuestsPanel({ onClose }: { onClose: () => void }) {
-  const [section, setSection] = useState<"RECOMMENDED" | "EXPLORE" | "ACTIVE" | "COMPLETED">("RECOMMENDED");
-  const [progress, setProgress] = useState<QuestProgress>(() => { try { return JSON.parse(window.localStorage.getItem("lifeos-side-quests") || "{}"); } catch { return {}; } });
-  const [selected, setSelected] = useState<SideQuest | null>(null);
-  const [draft, setDraft] = useState("");
-  const [complete, setComplete] = useState(false);
-  useEffect(() => { window.localStorage.setItem("lifeos-side-quests", JSON.stringify(progress)); }, [progress]);
-  const status = selected ? progress[selected.id] : undefined;
-  const visible = SIDE_QUESTS.filter((quest) => section === "RECOMMENDED" ? !progress[quest.id] : section === "EXPLORE" ? !progress[quest.id] : progress[quest.id] === section.toLowerCase());
-  const openQuest = (quest: SideQuest) => { setSelected(quest); setDraft(""); setComplete(false); };
-  const accept = () => { if (!selected) return; setProgress((current) => ({ ...current, [selected.id]: "active" })); };
-  const finish = () => { if (!selected || !draft.trim()) return; setProgress((current) => ({ ...current, [selected.id]: "completed" })); setComplete(true); };
-  return <div className="feature-overlay" role="dialog" aria-modal="true" aria-labelledby="side-quests-title"><div className="feature-panel quests-panel"><header className="feature-header"><div><div className="eyebrow">LIFEOS / OPTIONAL MISSIONS</div><h2 id="side-quests-title">SIDE QUESTS</h2><p>DISCOVER · DO · PROGRESS</p></div><button className="feature-close" type="button" onClick={onClose}>×</button></header>{selected ? <div className="quest-detail"><button className="back-link" type="button" onClick={() => setSelected(null)}>← QUEST BOARD</button>{complete ? <div className="quest-complete"><div className="eyebrow">PROGRESS RECORDED</div><h3>QUEST COMPLETE</h3><strong>+{selected.reward} XP</strong><p>That small action is now part of your record.</p><button className="cta-btn" type="button" onClick={() => { setSelected(null); setSection("COMPLETED"); }}>RETURN TO QUESTS →</button></div> : <><div className="eyebrow">SIDE QUEST / {selected.category}</div><h3>{selected.title}</h3><p className="quest-detail-copy">{selected.description}</p><div className="quest-facts"><span>TIME<strong>{selected.time}</strong></span><span>DIFFICULTY<strong>{selected.difficulty}</strong></span><span>REWARD<strong>+{selected.reward} XP</strong></span></div><div className="quest-purpose"><span className="eyebrow">PURPOSE</span><p>{selected.purpose}</p><span className="eyebrow">OBJECTIVE</span><p>{selected.objective}</p></div>{status !== "active" && status !== "completed" ? <button className="cta-btn" type="button" onClick={accept}>ACCEPT QUEST →</button> : status === "active" ? <form className="quest-action" onSubmit={(event) => { event.preventDefault(); finish(); }}><label><span>{selected.prompt}</span><textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={5} /></label><button className="cta-btn" type="submit" disabled={!draft.trim()}>COMPLETE QUEST →</button></form> : <p className="quest-completed-label">QUEST ALREADY COMPLETED · +{selected.reward} XP</p>}</>}</div> : <><nav className="feature-tabs">{(["RECOMMENDED", "EXPLORE", "ACTIVE", "COMPLETED"] as const).map((tab) => <button type="button" className={section === tab ? "active" : ""} key={tab} onClick={() => setSection(tab)}>{tab}</button>)}</nav><div className="quest-board">{visible.length ? visible.map((quest) => <button type="button" className="side-quest-card" key={quest.id} onClick={() => openQuest(quest)}><div className="eyebrow">{quest.category} / {progress[quest.id] || "AVAILABLE"}</div><h3>{quest.title}</h3><p>{quest.description}</p><div><span>{quest.time}</span><span>{quest.difficulty}</span><strong>+{quest.reward} XP</strong></div><b>VIEW QUEST →</b></button>) : <div className="empty-feature"><span className="eyebrow">NO QUESTS IN THIS CHANNEL</span><p>Choose another section when you are ready.</p></div>}</div><p className="feature-footnote">OPTIONAL MISSIONS · YOUR MAIN PATH REMAINS THE PRIORITY</p></>}</div></div>;
-}
-
-// ─── Home Screen ──────────────────────────────────────────────────────────────
-
 type StoredQuestProgress = { completionHistory: QuestCompletion[] };
 
 function getOrCreateLocalUserId() {
   try {
-    const saved = window.localStorage.getItem("lifeos-local-user-id");
+    const saved = window.localStorage.getItem(ACTIVE_GOAL_ID_KEY);
     if (saved) return saved;
     const userId = globalThis.crypto.randomUUID();
-    window.localStorage.setItem("lifeos-local-user-id", userId);
+    window.localStorage.setItem(ACTIVE_GOAL_ID_KEY, userId);
     return userId;
   } catch {
     return "guest-local";
@@ -1119,9 +1602,19 @@ function loadQuestProgress(userId: string) {
 function ProfileSheet({
   onClose,
   onDeleteData,
+  onRestartTutorial,
+  archives,
+  activeGoalId,
+  onStartNewGoal,
+  onRestoreGoal,
 }: {
   onClose: () => void;
   onDeleteData: () => boolean;
+  onRestartTutorial: () => void;
+  archives: ArchivedGoal[];
+  activeGoalId: string;
+  onStartNewGoal: () => boolean;
+  onRestoreGoal: (goal: ArchivedGoal) => boolean;
 }) {
   const [name, setName] = useState(() => getLocalProfileValue("lifeos-username", "Guest user"));
   const [email, setEmail] = useState(() => getLocalProfileValue("lifeos-email", ""));
@@ -1166,6 +1659,7 @@ function ProfileSheet({
       setName("Guest user");
       setEmail("");
       setNotice("Your local records, reflections, and quest progress have been deleted.");
+      window.location.reload();
     } else {
       setNotice("Your data couldn't be deleted. Please check this browser's storage and try again.");
     }
@@ -1209,6 +1703,28 @@ function ProfileSheet({
             </details>
           </div>
 
+          <section className="profile-goal-archive" aria-label="Goal journeys">
+            <button className="profile-sheet-restart-tutorial" type="button" onClick={() => {
+              if (!onStartNewGoal()) setNotice("Your current goal couldn't be saved just now. Please try again.");
+            }}>Start a new goal</button>
+            <details>
+              <summary>Past goals ({archives.filter((goal) => goal.id !== activeGoalId).length})</summary>
+              <div className="profile-archived-goals">
+                {archives.filter((goal) => goal.id !== activeGoalId).map((goal) => (
+                  <button key={goal.id} type="button" onClick={() => {
+                    if (!onRestoreGoal(goal)) setNotice("Your current goal couldn't be saved just now. Please try again.");
+                  }}>
+                    <strong>{goal.goal || "Untitled goal"}</strong>
+                    <span>{goal.completed ? "Completed" : "In progress"} · {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(goal.archivedAt))}</span>
+                    <span>Revisit goal →</span>
+                  </button>
+                ))}
+                {archives.filter((goal) => goal.id !== activeGoalId).length === 0 && <p>No past goals yet.</p>}
+              </div>
+            </details>
+          </section>
+
+          <button className="profile-sheet-restart-tutorial" type="button" onClick={onRestartTutorial}>Restart LifeOS tutorial</button>
           {notice && <p className="profile-sheet-notice" role="status">{notice}</p>}
           <button className="profile-sheet-continue" type="button" onClick={continueWithAccount}>Continue with an account</button>
           <button className="profile-sheet-delete" type="button" onClick={deleteData}>Delete account data</button>
@@ -1218,9 +1734,65 @@ function ProfileSheet({
   );
 }
 
-export default function HomeScreen({ answers, onSignOut = () => undefined }: Props & { onSignOut?: () => void }) {
+export default function HomeScreen({ answers, tutorialReady = true, onStartNewGoal, onRestoreGoal }: Props) {
   const quest = getQuestData(answers);
   const [userId] = useState(getOrCreateLocalUserId);
+  const tutorialStorageKey = `lifeos-tutorial-complete-v1-${userId}`;
+  const [tutorialStep, setTutorialStep] = useState<number | null>(null);
+  const [sparkBalance, setSparkBalance] = useState(() => {
+    try { return Math.max(0, Number(window.localStorage.getItem(`lifeos-sparks-${userId}`)) || 0); }
+    catch { return 0; }
+  });
+  const [shownSparkBalance, setShownSparkBalance] = useState(0);
+  const [sparkReward, setSparkReward] = useState<SparkReward | null>(null);
+  const sparkRewardSequence = useRef(0);
+  const pendingSparkUnitsRef = useRef(0);
+  const sparkCountTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (sparkCountTimerRef.current !== null) window.clearInterval(sparkCountTimerRef.current);
+  }, []);
+  const earnSparks = (pieces: SparkPiece[], source: HTMLElement | null, staggerMs = SPARK_STAGGER_MS, finale = false) => {
+    const amount = pieces.reduce((sum, piece) => sum + piece.value, 0);
+    if (amount <= 0) return;
+    const nextBalance = sparkBalance + amount;
+    setSparkBalance(nextBalance);
+    if (sparkCountTimerRef.current !== null) window.clearInterval(sparkCountTimerRef.current);
+    sparkCountTimerRef.current = null;
+    pendingSparkUnitsRef.current = amount;
+    setShownSparkBalance(0);
+    try { window.localStorage.setItem(`lifeos-sparks-${userId}`, String(nextBalance)); } catch { /* Keep this session's progress visible if storage is unavailable. */ }
+    const rect = source?.getBoundingClientRect();
+    sparkRewardSequence.current += 1;
+    setSparkReward({
+      id: sparkRewardSequence.current,
+      pieces,
+      total: amount,
+      origin: rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+      staggerMs,
+      finale,
+    });
+    sparkCountTimerRef.current = window.setInterval(() => {
+      if (pendingSparkUnitsRef.current <= 0) {
+        if (sparkCountTimerRef.current !== null) window.clearInterval(sparkCountTimerRef.current);
+        sparkCountTimerRef.current = null;
+        return;
+      }
+      pendingSparkUnitsRef.current -= 1;
+      setShownSparkBalance((balance) => balance + 1);
+    }, Math.max(1, SPARK_COUNT_UP_DURATION_MS / amount));
+  };
+  const dismissSparkReward = useCallback(() => {
+    setSparkReward(null);
+    if (sparkCountTimerRef.current !== null) window.clearInterval(sparkCountTimerRef.current);
+    sparkCountTimerRef.current = null;
+    pendingSparkUnitsRef.current = 0;
+    setShownSparkBalance(0);
+  }, []);
+  useEffect(() => {
+    if (!sparkReward || shownSparkBalance < sparkReward.total) return;
+    const timer = window.setTimeout(dismissSparkReward, SPARK_REWARD_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [sparkReward, shownSparkBalance, dismissSparkReward]);
   const [signupDetails] = useState(() => {
     const key = `lifeos-signup-date-${userId}`;
     const createdAt = new Date().toISOString();
@@ -1238,23 +1810,130 @@ export default function HomeScreen({ answers, onSignOut = () => undefined }: Pro
   const [initialQuestProgress] = useState(() => loadQuestProgress(userId));
   const [questProgress, setQuestProgress] = useState(initialQuestProgress.progress);
   const [progressStorageError, setProgressStorageError] = useState(initialQuestProgress.error);
+  const [archivedGoals] = useState(loadArchivedGoals);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const [activeNav, setActiveNav] = useState("HOME");
-  const [theme, setTheme] = useState<Theme>("dark");
+  const navigateTo = (destination: string) => {
+    if (destination === activeNav) return;
+
+    const startViewTransition = (document as ViewTransitionDocument).startViewTransition;
+    if (!startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setActiveNav(destination);
+      return;
+    }
+
+    try {
+      startViewTransition.call(document, () => setActiveNav(destination));
+    } catch {
+      setActiveNav(destination);
+    }
+  };
+  const theme: Theme = "dark";
+
+  useLayoutEffect(() => {
+    if (!tutorialReady || tutorialStep !== null) return;
+    let completed = false;
+    try { completed = window.localStorage.getItem(tutorialStorageKey) === "true"; } catch {
+      try { completed = window.sessionStorage.getItem(tutorialStorageKey) === "true"; } catch { /* Start the tutorial when storage is unavailable. */ }
+    }
+    if (!completed) setTutorialStep(1);
+  }, [tutorialReady, tutorialStep, tutorialStorageKey]);
+
+  useLayoutEffect(() => {
+    if (tutorialStep === null) return;
+    const nextScreen = tutorialScreenForStep(tutorialStep);
+    if (activeNav !== nextScreen) setActiveNav(nextScreen);
+  }, [tutorialStep, activeNav]);
+
+  const finishTutorial = () => {
+    try { window.localStorage.setItem(tutorialStorageKey, "true"); } catch {
+      try { window.sessionStorage.setItem(tutorialStorageKey, "true"); } catch { /* Keep the tutorial dismissed for this render. */ }
+    }
+    setActiveNav("HOME");
+    setTutorialStep(null);
+  };
+
+  const restartTutorial = () => {
+    setProfileOpen(false);
+    setActiveNav("HOME");
+    setTutorialStep(1);
+  };
+
+  const tutorialOverlay = tutorialStep !== null ? (
+    <LifeOSTutorial
+      step={tutorialStep}
+      theme={theme}
+      onBack={() => setTutorialStep((current) => current === null ? null : Math.max(1, current - 1))}
+      onNext={() => setTutorialStep((current) => current === null ? null : current + 1)}
+      onSkip={finishTutorial}
+      onFinish={finishTutorial}
+    />
+  ) : null;
   const [questModal, setQuestModal] = useState<"closed" | "open" | "boss-open" | "success" | "boss-success">("closed");
+  const [completionComment, setCompletionComment] = useState(QUEST_COMPLETION_COMMENTS[0]);
   const [reflectionModal, setReflectionModal] = useState<"closed" | "open" | "closing">("closed");
   const [whyOpen, setWhyOpen] = useState(false);
   const [isHolding, setIsHolding] = useState(false);
-  const holdTimer = useRef<number | null>(null);
-  const [featurePanel, setFeaturePanel] = useState<"coach" | "side-quests" | null>(null);
   const [selectedQuestIndex, setSelectedQuestIndex] = useState(0);
+  const questCardRef = useRef<HTMLElement>(null);
+  const [traceGeometry, setTraceGeometry] = useState<QuestTraceGeometry>({
+    width: 100,
+    height: 100,
+    borderTop: 1,
+    borderLeft: 1,
+    radii: {
+      topLeft: { x: 19, y: 19 },
+      topRight: { x: 19, y: 19 },
+      bottomRight: { x: 19, y: 19 },
+      bottomLeft: { x: 19, y: 19 },
+    },
+  });
+  const questRouteRef = useRef<SVGPathElement>(null);
+  const questDotRef = useRef<SVGCircleElement>(null);
+  const questHoldFrameRef = useRef<number | null>(null);
+  const questTraceCompleteRef = useRef(false);
 
   useEffect(() => {
-    if (questModal !== "success" && questModal !== "boss-success") return;
-    const timer = window.setTimeout(() => setQuestModal("closed"), 1600);
-    return () => window.clearTimeout(timer);
-  }, [questModal]);
+    document.documentElement.dataset.lifeosTheme = theme;
+  }, [theme]);
+
+  useLayoutEffect(() => {
+    if (activeNav !== "HOME") return;
+    const card = questCardRef.current;
+    if (!card) return;
+
+    const updateTraceGeometry = () => {
+      const geometry = measureQuestTraceGeometry(card);
+      if (geometry) setTraceGeometry(geometry);
+    };
+
+    updateTraceGeometry();
+    const observer = new ResizeObserver(updateTraceGeometry);
+    observer.observe(card);
+    window.addEventListener("resize", updateTraceGeometry);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateTraceGeometry);
+    };
+  }, [activeNav]);
+
+  useLayoutEffect(() => {
+    const path = questRouteRef.current;
+    if (!path) return;
+    const pathLength = path.getTotalLength();
+    path.style.strokeDasharray = `${pathLength} ${pathLength}`;
+    if (questHoldFrameRef.current === null) {
+      const dot = questDotRef.current;
+      if (dot) setQuestTraceProgress(path, dot, 0);
+    }
+  }, [activeNav, selectedQuestIndex, traceGeometry]);
+
+  useEffect(() => () => {
+    if (questHoldFrameRef.current !== null) {
+      window.cancelAnimationFrame(questHoldFrameRef.current);
+    }
+  }, []);
 
   useEffect(() => {
     if (reflectionModal !== "closing") return;
@@ -1271,10 +1950,6 @@ export default function HomeScreen({ answers, onSignOut = () => undefined }: Pro
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [whyOpen]);
 
-  useEffect(() => () => {
-    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
-  }, []);
-
   const completionHistory = questProgress.completionHistory;
   const completedQuestTitles = completionHistory
     .filter((completion) => completion.kind === "quest")
@@ -1283,25 +1958,41 @@ export default function HomeScreen({ answers, onSignOut = () => undefined }: Pro
   const completedCount = completedQuestTitles.length;
   const bossCompleted = completionHistory.some((completion) => completion.kind === "chapter");
   const homeStorageNotice = progressStorageError || signupStorageError;
-  const totalMissions = quest.nodes.length + 1;
-  const completedMissions = completedCount + (bossCompleted ? 1 : 0);
-  const progressPct = (completedMissions / totalMissions) * 100;
+  const totalJourneySteps = quest.nodes.length + 2;
+  const currentJourneyStep = Math.min(completedCount + (bossCompleted ? 1 : 0) + 1, totalJourneySteps);
+  const progressPct = (currentJourneyStep / totalJourneySteps) * 100;
   const progressPercent = Math.round(progressPct);
 
-  if (activeNav === "SETTINGS") {
-    return <SettingsScreen theme={theme} onNavigate={setActiveNav} onSignOut={onSignOut} />;
-  }
-  if (activeNav === "AI CHAT") {
-    return <AiChatScreen answers={answers} theme={theme} onNavigate={setActiveNav} />;
-  }
+  const canAccessBoss = completedCount === quest.nodes.length && !bossCompleted;
+  const selectedIsTask = selectedQuestIndex < quest.nodes.length;
+  const selectedIsBoss = selectedQuestIndex === quest.nodes.length;
+  const selectedIsReflection = selectedQuestIndex === quest.nodes.length + 1;
+  const selectedIsComplete = selectedIsTask && selectedQuestIndex < completedCount || selectedIsBoss && bossCompleted;
+  useEffect(() => {
+    if (!selectedIsComplete) return;
+    const completedIndex = selectedQuestIndex;
+    const timer = window.setTimeout(() => {
+      setSelectedQuestIndex((index) => index === completedIndex
+        ? Math.min(index + 1, quest.nodes.length + 1)
+        : index);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [selectedIsComplete, selectedQuestIndex, quest.nodes.length]);
+  const selectedIsCurrent = selectedIsTask && selectedQuestIndex === completedCount || selectedIsBoss && canAccessBoss || selectedIsReflection && bossCompleted;
+  const selectedIsLocked = !selectedIsComplete && !selectedIsCurrent;
+  const selectedStep = selectedIsTask ? quest.nodes[selectedQuestIndex] : null;
+  const selectedTitle = selectedStep?.title ?? (selectedIsBoss ? "Meet the chapter challenge" : "Look back with intention");
+  const selectedReason = selectedStep?.reason ?? (selectedIsBoss ? "Bring the pieces together and notice how far you've come." : "A moment of reflection helps you carry the useful parts forward.");
+
   if (activeNav === "MISSIONS") {
-    return <MissionsScreen theme={theme} onNavigate={setActiveNav} />;
+    return <><MissionsScreen theme={theme} onNavigate={navigateTo} onEarnSparks={earnSparks} /><SparkRewardPanel key="spark-reward-host" reward={sparkReward} balance={shownSparkBalance} screenKey={activeNav} />{tutorialOverlay}</>;
   }
   if (activeNav === "RECORDS") {
     return (
+      <>
       <RecordsScreen
         theme={theme}
-        onNavigate={setActiveNav}
+        onNavigate={navigateTo}
         userId={userId}
         signupDate={signupDate}
         signupStorageError={signupStorageError}
@@ -1311,20 +2002,38 @@ export default function HomeScreen({ answers, onSignOut = () => undefined }: Pro
         progressPercent={progressPercent}
         completedQuestTitles={completedQuestTitles}
         completionHistory={completionHistory}
+        sparks={sparkBalance}
       />
+      <SparkRewardPanel key="spark-reward-host" reward={sparkReward} balance={shownSparkBalance} screenKey={activeNav} />
+      {tutorialOverlay}
+      </>
     );
   }
 
-  const canAccessBoss = completedCount === quest.nodes.length && !bossCompleted;
-  const selectedIsTask = selectedQuestIndex < quest.nodes.length;
-  const selectedIsBoss = selectedQuestIndex === quest.nodes.length;
-  const selectedIsReflection = selectedQuestIndex === quest.nodes.length + 1;
-  const selectedIsComplete = selectedIsTask && selectedQuestIndex < completedCount || selectedIsBoss && bossCompleted;
-  const selectedIsCurrent = selectedIsTask && selectedQuestIndex === completedCount || selectedIsBoss && canAccessBoss || selectedIsReflection && bossCompleted;
-  const selectedIsLocked = !selectedIsComplete && !selectedIsCurrent;
-  const selectedStep = selectedIsTask ? quest.nodes[selectedQuestIndex] : null;
-  const selectedTitle = selectedStep?.title ?? (selectedIsBoss ? "Meet the chapter challenge" : "Look back with intention");
-  const selectedReason = selectedStep?.reason ?? (selectedIsBoss ? "Bring the pieces together and notice how far you've come." : "A moment of reflection helps you carry the useful parts forward.");
+  const saveAndSwitchGoal = (nextId: string) => archiveGoalAndActivate({
+    currentId: userId,
+    nextId,
+    answers: {
+      goal: quest.title,
+      startingPoint: typeof answers[2] === "string" ? answers[2] : "",
+      obstacle: typeof answers[3] === "string" ? answers[3] : "",
+    },
+    createdAt: signupDate,
+    completed: questProgress.completionHistory.some((completion) => completion.kind === "chapter"),
+  });
+
+  const startNewGoal = () => {
+    const nextId = createGoalId();
+    if (!saveAndSwitchGoal(nextId)) return false;
+    onStartNewGoal?.(userId);
+    return true;
+  };
+
+  const restoreArchivedGoal = (goal: ArchivedGoal) => {
+    if (!saveAndSwitchGoal(goal.id)) return false;
+    onRestoreGoal?.(goal);
+    return true;
+  };
 
   const saveQuestCompletion = (completion: QuestCompletion) => {
     const nextProgress = { completionHistory: [...completionHistory, completion] };
@@ -1341,12 +2050,24 @@ export default function HomeScreen({ answers, onSignOut = () => undefined }: Pro
 
   const deleteLocalUserData = () => {
     try {
-      window.localStorage.removeItem(`lifeos-records-${userId}`);
-      window.localStorage.removeItem(`lifeos-reflections-${userId}`);
-      window.localStorage.removeItem(`lifeos-progress-${userId}`);
+      const journeyIds = new Set([userId, ...archivedGoals.map((goal) => goal.id)]);
+      journeyIds.forEach((journeyId) => {
+        window.localStorage.removeItem(`lifeos-records-${journeyId}`);
+        window.localStorage.removeItem(`lifeos-record-stars-${journeyId}`);
+        window.localStorage.removeItem(`lifeos-reflections-${journeyId}`);
+        window.localStorage.removeItem(`lifeos-measurements-${journeyId}`);
+        window.localStorage.removeItem(`lifeos-progress-${journeyId}`);
+        window.localStorage.removeItem(`lifeos-sparks-${journeyId}`);
+        window.localStorage.removeItem(`lifeos-tutorial-complete-v1-${journeyId}`);
+        window.localStorage.removeItem(`lifeos-signup-date-${journeyId}`);
+      });
+      clearArchivedGoalIndex();
+      window.localStorage.removeItem(ACTIVE_GOAL_ID_KEY);
       window.localStorage.removeItem("lifeos-username");
       window.localStorage.removeItem("lifeos-email");
       setQuestProgress({ completionHistory: [] });
+      setSparkBalance(0);
+      setShownSparkBalance(0);
       setProgressStorageError("");
       return true;
     } catch {
@@ -1354,49 +2075,116 @@ export default function HomeScreen({ answers, onSignOut = () => undefined }: Pro
     }
   };
 
-  const startQuestHold = (event?: React.PointerEvent<HTMLButtonElement>) => {
-    if ((event && event.button !== 0) || holdTimer.current !== null) return;
-    if (event) event.currentTarget.setPointerCapture(event.pointerId);
-    setIsHolding(true);
-    holdTimer.current = window.setTimeout(() => {
-      holdTimer.current = null;
-      setIsHolding(false);
-      if (selectedIsCurrent && selectedIsTask) setQuestModal("open");
-      else if (selectedIsCurrent && selectedIsBoss) setQuestModal("boss-open");
-      else if (selectedIsCurrent && selectedIsReflection) setReflectionModal("open");
-    }, 1400);
+  const completeSelectedQuest = () => {
+    const rewardAmount = selectedIsBoss ? 50 : 10;
+    const rewardPieces = makeSparkPieces(rewardAmount);
+    setCompletionComment(QUEST_COMPLETION_COMMENTS[Math.floor(Math.random() * QUEST_COMPLETION_COMMENTS.length)]);
+    if (selectedIsBoss) {
+      if (!saveQuestCompletion({ title: selectedTitle, completedAt: new Date().toISOString(), kind: "chapter" })) {
+        setQuestModal("boss-open");
+        return;
+      }
+      earnSparks(rewardPieces, questCardRef.current, 16, true);
+      setSelectedQuestIndex(quest.nodes.length + 1);
+      setQuestModal("boss-success");
+      return;
+    }
+    if (!saveQuestCompletion({ title: selectedTitle, completedAt: new Date().toISOString(), kind: "quest" })) {
+      setQuestModal("open");
+      return;
+    }
+    earnSparks(rewardPieces, questCardRef.current);
+    setSelectedQuestIndex((index) => Math.min(index + 1, quest.nodes.length));
+    setQuestModal("success");
   };
 
-  const cancelQuestHold = () => {
-    if (holdTimer.current === null) return;
-    window.clearTimeout(holdTimer.current);
-    holdTimer.current = null;
+  const replayJourneyFinale = () => {
+    setCompletionComment(QUEST_COMPLETION_COMMENTS[Math.floor(Math.random() * QUEST_COMPLETION_COMMENTS.length)]);
+    earnSparks(makeSparkPieces(50), questCardRef.current, 16, true);
+    setQuestModal("boss-success");
+  };
+
+  const resetQuestTrace = () => {
+    if (questHoldFrameRef.current !== null) {
+      window.cancelAnimationFrame(questHoldFrameRef.current);
+      questHoldFrameRef.current = null;
+    }
+    const path = questRouteRef.current;
+    const dot = questDotRef.current;
+    if (path && dot) setQuestTraceProgress(path, dot, 0);
+    questTraceCompleteRef.current = false;
     setIsHolding(false);
   };
 
+  const finishQuestHold = (event?: React.PointerEvent<HTMLButtonElement>) => {
+    const releasedOnTarget = !event || isPointWithinElement(event.currentTarget, event.clientX, event.clientY);
+    const completedTrace = questTraceCompleteRef.current && releasedOnTarget;
+    resetQuestTrace();
+    if (!completedTrace) return;
+    if (!selectedIsCurrent) return;
+    if (selectedIsReflection) {
+      if (bossCompleted) replayJourneyFinale();
+      else setReflectionModal("open");
+      return;
+    }
+    if (selectedIsTask || selectedIsBoss) {
+      completeSelectedQuest();
+    }
+  };
+
+  const startQuestHold = (event?: React.PointerEvent<HTMLButtonElement>) => {
+    if ((event && event.button !== 0) || questHoldFrameRef.current !== null || isHolding) return;
+    const path = questRouteRef.current;
+    const dot = questDotRef.current;
+    if (!path || !dot) return;
+
+    setIsHolding(true);
+    questTraceCompleteRef.current = false;
+    setQuestTraceProgress(path, dot, 0);
+
+    let startedAt: number | null = null;
+    const drawTrace = (timestamp: number) => {
+      if (startedAt === null) startedAt = timestamp;
+      const progress = Math.min(1, (timestamp - startedAt) / QUEST_TRACE_DURATION_MS);
+      setQuestTraceProgress(path, dot, progress);
+
+      if (progress === 1) {
+        questTraceCompleteRef.current = true;
+        questHoldFrameRef.current = null;
+      } else {
+        questHoldFrameRef.current = window.requestAnimationFrame(drawTrace);
+      }
+    };
+
+    questHoldFrameRef.current = window.requestAnimationFrame(drawTrace);
+  };
+
+  const cancelQuestHold = () => resetQuestTrace();
+
   return (
+    <>
     <div className={`home-shell home-redesign theme-${theme}`}>
       <div className="home-frame">
         <header className="home-progress">
           <button ref={profileButtonRef} className="home-profile-button" type="button" aria-label="Open profile" aria-haspopup="dialog" aria-expanded={profileOpen} onClick={() => setProfileOpen(true)}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="3.5" /><path d="M4.5 20v-1.2a7.5 7.5 0 0 1 15 0V20z" /></svg>
           </button>
-          <h1 className="home-goal">I will <strong>{quest.title}</strong>.</h1>
+          <h1 className="home-goal" data-tutorial-target="home-goal">I will <strong>{quest.title}</strong>.</h1>
           <div className="home-progress-copy">
-            <span>{progressPercent}% complete</span>
+            <span>OVERALL JOURNEY · {progressPercent}%</span>
           </div>
-          <div className="home-progress-track" role="progressbar" aria-label="Chapter progress" aria-valuenow={progressPercent} aria-valuemax={100}>
+          <div className="home-progress-track" role="progressbar" aria-label="Overall journey progress" aria-valuenow={progressPercent} aria-valuemax={100} aria-valuetext={`Step ${currentJourneyStep} of ${totalJourneySteps}`}>
             <span style={{ width: `${progressPct}%` }} />
           </div>
         </header>
 
         <section className="home-chapter" aria-label="Current chapter">
-          <span>CHAPTER {quest.chapterNumber}</span>
+          <span>CHAPTER {currentJourneyStep}/{totalJourneySteps}</span>
           <h2>{quest.chapter}</h2>
         </section>
 
         <main className="quest-stage" aria-label="Current quest">
-          <article className={`quest-card${selectedIsBoss ? " boss-card" : ""}${selectedIsLocked ? " locked-card" : ""}${selectedIsComplete ? " completed-card" : ""}`}>
+          <article ref={questCardRef} data-tutorial-target="home-challenge" className={`quest-card${selectedIsBoss ? " boss-card" : ""}${selectedIsLocked ? " locked-card" : ""}${selectedIsComplete ? " completed-card" : ""}`}>
             <h2>{selectedTitle}</h2>
             {selectedIsComplete ? (
               <span className="quest-complete-label">✓ &nbsp; QUEST COMPLETE</span>
@@ -1409,7 +2197,11 @@ export default function HomeScreen({ answers, onSignOut = () => undefined }: Pro
                 aria-label={`Press and hold to begin: ${selectedTitle}`}
                 aria-pressed={isHolding}
                 onPointerDown={startQuestHold}
-                onPointerUp={cancelQuestHold}
+                onPointerMove={(event) => {
+                  if ((questHoldFrameRef.current !== null || questTraceCompleteRef.current) && !isPointWithinElement(event.currentTarget, event.clientX, event.clientY)) cancelQuestHold();
+                }}
+                onPointerLeave={cancelQuestHold}
+                onPointerUp={(event) => finishQuestHold(event)}
                 onPointerCancel={cancelQuestHold}
                 onLostPointerCapture={cancelQuestHold}
                 onKeyDown={(event) => {
@@ -1421,16 +2213,39 @@ export default function HomeScreen({ answers, onSignOut = () => undefined }: Pro
                 onKeyUp={(event) => {
                   if (event.key === " " || event.key === "Enter") {
                     event.preventDefault();
-                    cancelQuestHold();
+                    finishQuestHold();
                   }
                 }}
                 onBlur={cancelQuestHold}
               >
-                <svg viewBox="0 0 100 100" aria-hidden="true"><path pathLength="1" d="M50 2 H74 A24 24 0 0 1 98 26 V74 A24 24 0 0 1 74 98 H26 A24 24 0 0 1 2 74 V26 A24 24 0 0 1 26 2 H50" /></svg>
+                <svg
+                  viewBox={`0 0 ${traceGeometry.width} ${traceGeometry.height}`}
+                  aria-hidden="true"
+                  style={{
+                    inset: "auto",
+                    left: `${-traceGeometry.borderLeft / 2}px`,
+                    top: `${-traceGeometry.borderTop / 2}px`,
+                    width: `${traceGeometry.width}px`,
+                    height: `${traceGeometry.height}px`,
+                  }}
+                >
+                  <path
+                    className="quest-hold-route"
+                    ref={questRouteRef}
+                    d={getQuestTracePath(traceGeometry)}
+                  />
+                  <circle
+                    className="quest-hold-dot"
+                    ref={questDotRef}
+                    cx={traceGeometry.radii.topLeft.x}
+                    cy="0"
+                    r="2.25"
+                  />
+                </svg>
               </button>
             )}
           </article>
-          <p className={`home-hold-label${isHolding ? " is-holding" : ""}`}>{isHolding ? "KEEP HOLDING" : "PRESS AND HOLD TO BEGIN"}</p>
+          {!selectedIsComplete && <p className={`home-hold-label${isHolding ? " is-holding" : ""}`}>{isHolding ? "KEEP HOLDING" : selectedIsReflection && bossCompleted ? "PRESS AND HOLD TO REPLAY · +50 SPARKS" : "PRESS AND HOLD TO BEGIN"}</p>}
           <button className="why-matters-button" type="button" onClick={() => setWhyOpen(true)}>
             <svg className="why-bulb" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6m-5 3h4m-2-20a7 7 0 0 0-4 12.7c.8.5 1 1.3 1 2.3h6c0-1 .2-1.8 1-2.3A7 7 0 0 0 12 1Z" /><path d="M12 1v-1m8 4 1-.6M4 4l-1-.6M22 12h1M1 12H0" /></svg>
             <span>Why this matters?</span>
@@ -1438,27 +2253,29 @@ export default function HomeScreen({ answers, onSignOut = () => undefined }: Pro
           </button>
         </main>
 
-        <BottomNav active={activeNav} onSelect={setActiveNav} theme={theme} />
+        <BottomNav active={activeNav} onSelect={navigateTo} theme={theme} />
         {homeStorageNotice && <p className="home-storage-error" role="alert">{homeStorageNotice}</p>}
-        {profileOpen && <ProfileSheet onClose={() => { setProfileOpen(false); profileButtonRef.current?.focus(); }} onDeleteData={deleteLocalUserData} />}
+        {profileOpen && <ProfileSheet
+          onClose={() => { setProfileOpen(false); profileButtonRef.current?.focus(); }}
+          onDeleteData={deleteLocalUserData}
+          onRestartTutorial={restartTutorial}
+          archives={archivedGoals}
+          activeGoalId={userId}
+          onStartNewGoal={startNewGoal}
+          onRestoreGoal={restoreArchivedGoal}
+        />}
 
         {questModal !== "closed" && (
           <QuestModal
             success={questModal === "success" || questModal === "boss-success"}
             boss={questModal === "boss-open" || questModal === "boss-success"}
             error={progressStorageError}
+            theme={theme}
+            comment={completionComment}
+            sparks={questModal === "boss-success" ? 50 : 10}
             onClose={() => setQuestModal("closed")}
-            onComplete={() => {
-              if (questModal === "boss-open") {
-                if (!saveQuestCompletion({ title: selectedTitle, completedAt: new Date().toISOString(), kind: "chapter" })) return;
-                setSelectedQuestIndex(quest.nodes.length + 1);
-                setQuestModal("boss-success");
-                return;
-              }
-              if (!saveQuestCompletion({ title: selectedTitle, completedAt: new Date().toISOString(), kind: "quest" })) return;
-              setSelectedQuestIndex((index) => Math.min(index + 1, quest.nodes.length));
-              setQuestModal("success");
-            }}
+            onComplete={completeSelectedQuest}
+            onStartNewGoal={startNewGoal}
           />
         )}
 
@@ -1477,9 +2294,10 @@ export default function HomeScreen({ answers, onSignOut = () => undefined }: Pro
           </div>
         )}
 
-        {featurePanel === "coach" && <CoachPanel answers={answers} onClose={() => setFeaturePanel(null)} />}
-        {featurePanel === "side-quests" && <SideQuestsPanel onClose={() => setFeaturePanel(null)} />}
       </div>
     </div>
+    <SparkRewardPanel key="spark-reward-host" reward={sparkReward} balance={shownSparkBalance} screenKey={activeNav} />
+    {tutorialOverlay}
+    </>
   );
 }

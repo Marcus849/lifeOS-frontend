@@ -1,0 +1,131 @@
+.lifeos-tutorial {
+  --tutorial-ink: #25282b;
+  --tutorial-muted: #626b72;
+  --tutorial-panel: #fff;
+  --tutorial-border: #d8e0e5;
+  --tutorial-blue: #397ab4;
+  position: fixed;
+  z-index: 2147483646;
+  inset: 0;
+  pointer-events: none;
+}
+.lifeos-tutorial.theme-dark {
+  --tutorial-ink: #f0f2f4;
+  --tutorial-muted: #c0c7cc;
+  --tutorial-panel: #20262b;
+  --tutorial-border: #434d55;
+  --tutorial-blue: #b8d9ee;
+}
+.lifeos-tutorial__shade { position: fixed; z-index: 0; inset: 0; display: block; pointer-events: auto; }
+.lifeos-tutorial__dim { fill: rgba(19, 27, 34, .76); transition: fill .3s ease; }
+.lifeos-tutorial.theme-dark .lifeos-tutorial__dim { fill: rgba(0, 0, 0, .78); }
+.lifeos-tutorial.is-welcome .lifeos-tutorial__dim { fill: transparent; }
+.lifeos-tutorial__ring { fill: none; stroke: #75b8e7; stroke-width: 2; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 7px rgba(91, 169, 221, .68)); pointer-events: none; animation: lifeos-tutorial-ring-in .42s ease both, lifeos-tutorial-ring-glow 2.8s .45s ease-in-out infinite; }
+.lifeos-tutorial.theme-dark .lifeos-tutorial__ring { stroke: #a9d5f2; filter: drop-shadow(0 0 8px rgba(127, 194, 236, .62)); }
+.lifeos-tutorial-card {
+  position: fixed;
+  z-index: 1;
+  left: 50%;
+  display: flex;
+  /* Keep the overlay card inside the 430px app frame, including in desktop
+     previews where the browser viewport is wider than the phone mockup. */
+  width: min(406px, calc(100vw - 24px));
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid var(--tutorial-border);
+  border-radius: 20px;
+  background: var(--tutorial-panel);
+  color: var(--tutorial-ink);
+  box-shadow: 0 18px 56px rgba(10, 22, 32, .26), inset 0 1px rgba(255, 255, 255, .85);
+  transform: translateX(-50%);
+  pointer-events: auto;
+  animation: lifeos-tutorial-card-in .44s cubic-bezier(.2,.75,.2,1) both;
+}
+.lifeos-tutorial.theme-dark .lifeos-tutorial-card { box-shadow: 0 20px 56px rgba(0, 0, 0, .48), inset 0 1px rgba(255, 255, 255, .06); }
+.lifeos-tutorial-card__scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1.1rem 1.2rem .85rem; scrollbar-width: thin; }
+.lifeos-tutorial-progress { display: grid; gap: .5rem; margin-bottom: .8rem; color: var(--tutorial-muted); font: 700 .62rem/1.2 "DM Sans", sans-serif !important; letter-spacing: .11em; }
+.lifeos-tutorial-progress__track { height: 4px; overflow: hidden; border-radius: 99px; background: rgba(95, 129, 151, .16); }
+.lifeos-tutorial-progress__track span { display: block; height: 100%; border-radius: inherit; background: #fff; transition: width .42s cubic-bezier(.2,.75,.2,1); }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-progress__track { background: rgba(221, 230, 241, .14); }
+.lifeos-tutorial-card h2 { margin: 0 0 .55rem; color: var(--tutorial-ink); font: 600 clamp(1.45rem, 6vw, 1.8rem)/1.13 "Cormorant Garamond", Georgia, serif !important; letter-spacing: .005em; text-wrap: balance; }
+.lifeos-tutorial-copy { color: var(--tutorial-muted); font: 400 .88rem/1.5 "DM Sans", sans-serif !important; }
+.lifeos-tutorial-copy strong { color: var(--tutorial-ink); font-weight: 700; }
+.lifeos-tutorial-callout { display: block; margin: .05rem 0 .65rem; color: var(--tutorial-blue) !important; font: 800 clamp(2rem, 11vw, 2.8rem)/1 "DM Sans", sans-serif !important; letter-spacing: .08em; text-align: center; animation: lifeos-tutorial-callout-in .48s .08s cubic-bezier(.2,.8,.2,1) both; }
+.lifeos-tutorial-copy p { margin: 0 0 .55rem; }
+.lifeos-tutorial-copy p:last-child { margin-bottom: 0; }
+.lifeos-tutorial-scroll-hint { position: sticky; bottom: .2rem; z-index: 2; display: flex; width: max-content; max-width: 100%; align-items: center; justify-content: center; gap: .55rem; margin: .85rem auto .1rem; padding: .48rem .8rem; border: 1px solid rgba(190, 143, 40, .34); border-radius: 999px; background: color-mix(in srgb, var(--tutorial-panel) 88%, #f2ce73); color: #795b18; box-shadow: 0 4px 16px rgba(103, 75, 15, .14); font: 700 .7rem/1 "DM Sans", sans-serif; letter-spacing: .035em; animation: lifeos-tutorial-scroll-hint-in .35s ease both; }
+.lifeos-tutorial-scroll-hint span { display: inline-block; animation: lifeos-tutorial-arrow-bounce .85s ease-in-out infinite alternate; }
+.lifeos-tutorial-scroll-hint span:last-child { animation-delay: .12s; }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-scroll-hint { border-color: rgba(241, 203, 112, .34); background: color-mix(in srgb, var(--tutorial-panel) 84%, #99782f); color: #ffe7a8; }
+.lifeos-tutorial-actions { display: grid; gap: .28rem; flex: 0 0 auto; padding: .65rem 1.2rem .85rem; border-top: 1px solid rgba(118, 140, 154, .14); background: var(--tutorial-panel); }
+.lifeos-tutorial-actions__row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.lifeos-tutorial-actions button { min-height: 44px; border: 0; cursor: pointer; font: 600 .84rem/1.2 "DM Sans", sans-serif !important; transition: color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease, filter .18s ease; }
+.lifeos-tutorial-back { min-width: 72px; padding: .55rem .75rem; border-radius: 999px; background: transparent; color: var(--tutorial-muted); }
+.lifeos-tutorial-back:hover:not(:disabled) { background: rgba(83, 118, 143, .09); color: var(--tutorial-ink); }
+.lifeos-tutorial-back:disabled { opacity: .4; cursor: default; }
+.lifeos-tutorial-next { display: inline-flex; min-width: 132px; align-items: center; justify-content: center; gap: .65rem; padding: .65rem 1.05rem; border-radius: 999px; background: #fff; color: #192630; box-shadow: 0 5px 14px rgba(0, 0, 0, .2); }
+.lifeos-tutorial-next:hover { background: #e9edf0; box-shadow: 0 8px 18px rgba(0, 0, 0, .28); transform: translateY(-1px); }
+.lifeos-tutorial-actions button:active { transform: scale(.96); filter: brightness(1.12); }
+.lifeos-tutorial-next:active { transform: scale(.96); box-shadow: 0 2px 7px rgba(0, 0, 0, .22); }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-next { background: #fff; color: #192630; }
+.lifeos-tutorial-skip { justify-self: center; min-height: 32px !important; padding: .3rem .65rem; background: transparent; color: var(--tutorial-muted); font-size: .72rem !important; }
+.lifeos-tutorial-skip:hover { color: var(--tutorial-ink); text-decoration: underline; text-underline-offset: 3px; }
+.lifeos-tutorial-actions button:focus-visible { outline: 3px solid rgba(101, 183, 232, .52); outline-offset: 2px; }
+
+.lifeos-tutorial-demo { margin-top: .75rem; padding: .7rem; border: 1px solid rgba(78, 132, 169, .28); border-radius: 14px; background: linear-gradient(145deg, #f4f8fb, #fff); color: #314b5d; }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-demo { border-color: rgba(178, 207, 226, .25); background: linear-gradient(145deg, #2a343c, #252d33); color: #e6edf2; }
+.lifeos-tutorial-demo[data-tutorial-demo] { outline: 2px solid rgba(93, 160, 205, .7); outline-offset: 3px; box-shadow: 0 0 0 6px rgba(93, 160, 205, .09); animation: lifeos-tutorial-demo-in .5s cubic-bezier(.2,.75,.2,1) both, lifeos-tutorial-demo-glow 2.8s .5s ease-in-out infinite; }
+.lifeos-tutorial-demo__type-list { display: grid; gap: .42rem; }
+.lifeos-tutorial-demo__type-list > div { display: grid; grid-template-columns: 4.2rem 1fr; align-items: center; gap: .5rem; min-height: 34px; padding: .25rem .45rem; border: 1px solid rgba(116, 145, 162, .18); border-radius: 9px; background: rgba(255, 255, 255, .78); }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-demo__type-list > div { border-color: rgba(221, 230, 241, .12); background: rgba(255, 255, 255, .045); }
+.lifeos-tutorial-demo__type-list strong { color: #397ab4; font: 650 .8rem/1.2 "DM Sans", sans-serif !important; }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-demo__type-list strong { color: #b8d9ee; }
+.lifeos-tutorial-demo__type-list span { color: inherit; font: 400 .73rem/1.3 "DM Sans", sans-serif !important; }
+.lifeos-tutorial-demo__form-title { margin: 0 0 .5rem; color: #397ab4; font: 700 .6rem/1.2 "DM Sans", sans-serif !important; letter-spacing: .1em; }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-demo__form-title { color: #b8d9ee; }
+.lifeos-tutorial-demo__field-row { display: grid; grid-template-columns: 1fr 1fr; gap: .45rem; }
+.lifeos-tutorial-demo__field { display: grid; gap: .22rem; min-width: 0; margin-top: .38rem; padding: .38rem .48rem; border: 1px solid rgba(116, 145, 162, .2); border-radius: 7px; background: rgba(255,255,255,.82); }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-demo__field { border-color: rgba(221, 230, 241, .14); background: rgba(255,255,255,.04); }
+.lifeos-tutorial-demo__field span { color: #71818d; font: 700 .5rem/1.2 "DM Sans", sans-serif !important; letter-spacing: .05em; }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-demo__field span { color: #b6c2cb; }
+.lifeos-tutorial-demo__field b { overflow: hidden; color: inherit; font: 500 .69rem/1.3 "DM Sans", sans-serif !important; text-overflow: ellipsis; white-space: nowrap; }
+.lifeos-tutorial-demo--completion { display: grid; justify-items: center; gap: .4rem; padding: .75rem .8rem; text-align: center; }
+.lifeos-tutorial-demo__complete-title { color: inherit; font: 650 1.05rem/1.1 "Cormorant Garamond", Georgia, serif !important; }
+.lifeos-tutorial-demo__speech { position: relative; width: 92%; min-height: 56px; margin: .35rem 0 .1rem; padding: .7rem .8rem; border: 1px solid #c8dced; border-radius: 24px 28px 25px 29px; background: linear-gradient(145deg, #edf5fc, #fff); color: #294767; font: 600 .9rem/1.4 "Cormorant Garamond", Georgia, serif !important; }
+.lifeos-tutorial-demo__speech::after { position: absolute; bottom: -9px; left: 28%; width: 16px; height: 16px; border-right: 1px solid #c8dced; border-bottom: 1px solid #c8dced; background: #f5f9fd; content: ""; transform: rotate(45deg); }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-demo__speech { border-color: #536573; background: #303b44; color: #edf3f7; }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-demo__speech::after { border-color: #536573; background: #303b44; }
+.lifeos-tutorial-demo__speech[data-tutorial-demo] { outline: 2px solid rgba(93, 160, 205, .78); outline-offset: 2px; animation: lifeos-tutorial-demo-glow 2.8s ease-in-out infinite; }
+.lifeos-tutorial-demo__empty-space { display: block; width: 1px; height: 15px; }
+.lifeos-tutorial-demo__spark { color: #8e702c; font: 600 .72rem/1.2 "DM Sans", sans-serif !important; }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-demo__spark { color: #efcb78; }
+.lifeos-tutorial-demo__continue { margin-top: .1rem; padding: .34rem .85rem; border-radius: 99px; background: #397ab4; color: white; font: 600 .62rem/1.2 "DM Sans", sans-serif !important; }
+.lifeos-tutorial.theme-dark .lifeos-tutorial-demo__continue { background: #b8d9ee; color: #192630; }
+
+@keyframes lifeos-tutorial-card-in { from { opacity: 0; transform: translate(-50%, 14px) scale(.985); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes lifeos-tutorial-ring-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lifeos-tutorial-ring-glow { 0%, 100% { stroke-opacity: .72; } 50% { stroke-opacity: 1; } }
+@keyframes lifeos-tutorial-demo-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes lifeos-tutorial-demo-glow { 0%, 100% { box-shadow: 0 0 0 5px rgba(93, 160, 205, .07); } 50% { box-shadow: 0 0 0 7px rgba(93, 160, 205, .13); } }
+@keyframes lifeos-tutorial-scroll-hint-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes lifeos-tutorial-arrow-bounce { from { transform: translateY(-2px); } to { transform: translateY(3px); } }
+@keyframes lifeos-tutorial-callout-in { from { opacity: 0; transform: translateY(7px) scale(.94); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+@media (max-width: 380px) {
+  .lifeos-tutorial-card__scroll { padding: .95rem 1rem .65rem; }
+  .lifeos-tutorial-actions { padding: .55rem 1rem .7rem; }
+  .lifeos-tutorial-demo__type-list > div { grid-template-columns: 3.7rem 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lifeos-tutorial__dim { transition: none; }
+  .lifeos-tutorial__ring,
+  .lifeos-tutorial-card,
+  .lifeos-tutorial-demo[data-tutorial-demo],
+  .lifeos-tutorial-demo__speech[data-tutorial-demo] { animation: none !important; }
+  .lifeos-tutorial-progress__track span,
+  .lifeos-tutorial-actions button { transition: none; }
+  .lifeos-tutorial-scroll-hint,
+  .lifeos-tutorial-scroll-hint span,
+  .lifeos-tutorial-callout { animation: none !important; }
+}

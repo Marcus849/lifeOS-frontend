@@ -1,0 +1,99 @@
+.fog-narration {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: max(1.5rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
+  opacity: 1;
+  transition: opacity 900ms ease;
+  pointer-events: none;
+}
+
+.fog-narration.is-fading { opacity: 0; }
+
+.fog-narration__passage {
+  width: min(100%, 760px);
+  max-height: min(78vh, 760px);
+  max-height: min(78dvh, 760px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  color: #ffffff;
+  text-align: center;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(1.45rem, 3.25vw, 2.35rem);
+  font-weight: 500;
+  line-height: 1.48;
+}
+
+.fog-narration__passage p { margin: 0 0 .75em; }
+.fog-narration__passage p:last-child { margin-bottom: 0; }
+.fog-narration__passage span {
+  opacity: 0;
+  transition: opacity 900ms ease;
+  text-shadow:
+    0 0 2px rgba(255, 255, 255, .95),
+    0 0 6px rgba(255, 255, 255, .68),
+    0 0 13px rgba(255, 255, 255, .34);
+}
+.fog-narration__passage span.is-visible { opacity: 1; }
+
+.fog-cutscene-controls {
+  position: fixed;
+  z-index: 5;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  pointer-events: auto;
+}
+
+.fog-cutscene-progress { width: 28px; height: 28px; overflow: visible; transform: rotate(-90deg); }
+.fog-cutscene-progress circle { fill: none; stroke-width: 3.5; }
+.fog-cutscene-progress__track { stroke: rgba(220, 230, 235, .22); }
+.fog-cutscene-progress__fill {
+  stroke: rgba(235, 241, 244, .9);
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 1px rgba(235, 241, 244, .35));
+  animation: fog-cutscene-countdown 5s linear forwards, fog-cutscene-glow 5s ease-out forwards;
+}
+
+.fog-cutscene-skip {
+  padding: .55rem .85rem;
+  border: 1px solid rgba(220, 230, 235, .18);
+  border-radius: 999px;
+  background: rgba(5, 7, 8, .42);
+  color: rgba(235, 241, 244, .42);
+  font: 500 .78rem/1.1 "DM Sans", sans-serif;
+  transition: color 350ms ease, border-color 350ms ease, background 350ms ease, opacity 350ms ease;
+}
+
+.fog-cutscene-skip:disabled { opacity: .48; cursor: default; }
+.fog-cutscene-skip.is-available {
+  border-color: rgba(220, 230, 235, .48);
+  background: rgba(5, 7, 8, .68);
+  color: rgba(255, 255, 255, .94);
+  cursor: pointer;
+}
+.fog-cutscene-skip.is-available:hover { background: rgba(35, 40, 42, .8); }
+
+@keyframes fog-cutscene-countdown { to { stroke-dashoffset: 0; } }
+@keyframes fog-cutscene-glow {
+  0% { filter: drop-shadow(0 0 1px rgba(235, 241, 244, .2)); }
+  55% { filter: drop-shadow(0 0 3px rgba(235, 241, 244, .5)); }
+  100% { filter: drop-shadow(0 0 6px rgba(235, 241, 244, .82)); }
+}
+
+@media (max-width: 600px) {
+  .fog-narration { padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left)); }
+  .fog-narration__passage { width: 100%; font-size: clamp(1.15rem, 5.8vw, 1.65rem); line-height: 1.4; }
+  .fog-cutscene-controls { right: max(.75rem, env(safe-area-inset-right)); bottom: max(.75rem, env(safe-area-inset-bottom)); gap: .5rem; }
+  .fog-cutscene-progress { width: 25px; height: 25px; }
+  .fog-cutscene-skip { padding: .5rem .75rem; font-size: .72rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fog-narration, .fog-narration__passage span { transition-duration: 180ms; }
+}

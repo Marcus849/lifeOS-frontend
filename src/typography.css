@@ -1,0 +1,11 @@
+:root {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-body: "Cormorant Garamond", Georgia, serif;
+  --font-mono: "Cormorant Garamond", Georgia, serif;
+}
+
+html body,
+html body #root,
+html body #root * {
+  font-family: "Cormorant Garamond", Georgia, serif !important;
+}
