@@ -1149,3 +1149,66 @@ html body #root .goal-flow-shell.is-fog-overlay .round-nav-button[aria-label="Re
   html body #root .goal-flow-shell.is-fog-overlay .goal-flow-card { transform: scale(.8); }
   html body #root .product-introduction { transform: scale(.8); }
 }
+/* Use the full inner phone width for answers and review copy. */
+html body #root .goal-flow-shell.is-fog-overlay .answer-card { padding: 2cqw 3cqw 0 !important; }
+html body #root .goal-flow-shell.is-fog-overlay .answer-content {
+  display: block;
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 100% !important;
+  max-width: none !important;
+  padding: 20px 0 8px !important;
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-intro,
+html body #root .goal-flow-shell.is-fog-overlay .answer-preview,
+html body #root .goal-flow-shell.is-fog-overlay .answer-question,
+html body #root .goal-flow-shell.is-fog-overlay .answer-instruction,
+html body #root .goal-flow-shell.is-fog-overlay .answer-options { width: 100%; max-width: 100%; }
+html body #root .goal-flow-shell.is-fog-overlay .answer-preview {
+  font-size: 17px !important;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  hyphens: none;
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-question {
+  font-size: 16px !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-option { width: fit-content; max-width: 100%; font-size: 12px !important; }
+html body #root .goal-flow-shell.is-fog-overlay .review-card { padding: 2cqw 3cqw !important; }
+html body #root .goal-flow-shell.is-fog-overlay .review-preview {
+  display: block;
+  align-content: center;
+  width: 100% !important;
+  max-width: 100% !important;
+  text-align: center;
+  font-size: clamp(22px, 5.5cqw, 26px) !important;
+}
+html body #root .goal-flow-shell.is-fog-overlay .review-preview span {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+html body #root .goal-flow-shell.is-fog-overlay .goal-flow-nav {
+  width: 100%;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px !important;
+  padding: 0 2cqw 2cqw !important;
+}
+html body #root .goal-flow-shell.is-fog-overlay .goal-flow-nav .text-button {
+  flex: 0 0 auto;
+  min-width: 70px;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+html body #root .goal-flow-shell.is-fog-overlay .goal-flow-nav .pill-button {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-inline: 14px;
+  white-space: nowrap;
+}
