@@ -45,13 +45,13 @@
 }
 .lifeos-tutorial-card { max-height: calc(100dvh - 24px); }
 .lifeos-tutorial.theme-dark .lifeos-tutorial-card { box-shadow: 0 20px 56px rgba(0, 0, 0, .48), inset 0 1px rgba(255, 255, 255, .06); }
-.lifeos-tutorial-card__scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1.1rem 1.2rem .85rem; scrollbar-width: thin; }
+.lifeos-tutorial-card__scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: .9rem 1.05rem .7rem; scrollbar-width: thin; }
 .lifeos-tutorial-progress { display: grid; gap: .5rem; margin-bottom: .8rem; color: var(--tutorial-muted); font: 700 .62rem/1.2 "DM Sans", sans-serif !important; letter-spacing: .11em; }
 .lifeos-tutorial-progress__track { height: 4px; overflow: hidden; border-radius: 99px; background: rgba(95, 129, 151, .16); }
 .lifeos-tutorial-progress__track span { display: block; height: 100%; border-radius: inherit; background: #fff; transition: width .42s cubic-bezier(.2,.75,.2,1); }
 .lifeos-tutorial.theme-dark .lifeos-tutorial-progress__track { background: rgba(221, 230, 241, .14); }
-.lifeos-tutorial-card h2 { margin: 0 0 .55rem; color: var(--tutorial-ink); font: 600 clamp(1.45rem, 6vw, 1.8rem)/1.13 "Cormorant Garamond", Georgia, serif !important; letter-spacing: .005em; text-wrap: balance; }
-.lifeos-tutorial-copy { color: var(--tutorial-muted); font: 400 .88rem/1.5 "DM Sans", sans-serif !important; }
+.lifeos-tutorial-card h2 { margin: 0 0 .45rem; color: var(--tutorial-ink); font: 600 clamp(1.3rem, 5vw, 1.55rem)/1.13 "Cormorant Garamond", Georgia, serif !important; letter-spacing: .005em; text-wrap: balance; }
+.lifeos-tutorial-copy { color: var(--tutorial-muted); font: 400 .8rem/1.45 "DM Sans", sans-serif !important; }
 .lifeos-tutorial-copy strong { color: var(--tutorial-ink); font-weight: 700; }
 .lifeos-tutorial-callout { display: block; margin: .05rem 0 .65rem; color: var(--tutorial-blue) !important; font: 800 clamp(2rem, 11vw, 2.8rem)/1 "DM Sans", sans-serif !important; letter-spacing: .08em; text-align: center; animation: lifeos-tutorial-callout-in .48s .08s cubic-bezier(.2,.8,.2,1) both; }
 .lifeos-tutorial-copy p { margin: 0 0 .55rem; }
@@ -60,7 +60,7 @@
 .lifeos-tutorial-scroll-hint span { display: inline-block; animation: lifeos-tutorial-arrow-bounce .85s ease-in-out infinite alternate; }
 .lifeos-tutorial-scroll-hint span:last-child { animation-delay: .12s; }
 .lifeos-tutorial.theme-dark .lifeos-tutorial-scroll-hint { border-color: rgba(241, 203, 112, .34); background: color-mix(in srgb, var(--tutorial-panel) 84%, #99782f); color: #ffe7a8; }
-.lifeos-tutorial-actions { display: grid; gap: .28rem; flex: 0 0 auto; padding: .65rem 1.2rem .85rem; border-top: 1px solid rgba(118, 140, 154, .14); background: var(--tutorial-panel); }
+.lifeos-tutorial-actions { display: grid; gap: .2rem; flex: 0 0 auto; padding: .45rem 1.05rem .6rem; border-top: 1px solid rgba(118, 140, 154, .14); background: var(--tutorial-panel); }
 .lifeos-tutorial-actions__row { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, auto); align-items: center; gap: .5rem; }
 .lifeos-tutorial-actions button { min-height: 44px; border: 0; cursor: pointer; font: 600 .84rem/1.2 "DM Sans", sans-serif !important; transition: color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease, filter .18s ease; }
 .lifeos-tutorial-back { min-width: 72px; padding: .55rem .75rem; border-radius: 999px; background: transparent; color: var(--tutorial-muted); }

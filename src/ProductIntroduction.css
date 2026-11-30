@@ -3,8 +3,8 @@
   position: fixed;
   z-index: 6;
   inset: 0;
-  width: min(calc(100vw - 32px), 430px, calc((100svh - 32px) * .5625));
-  height: min(calc(min(calc(100vw - 32px), 430px, calc((100svh - 32px) * .5625)) * 1.7778), calc(100svh - 32px));
+  width: min(calc(100vw - 14px), 430px, calc((100svh - 16px) * .4614));
+  height: min(calc(100svh - 16px), 932px);
   min-height: 0;
   margin: auto;
   display: grid;
@@ -373,4 +373,95 @@ html body #root .goal-flow-shell.is-fog-overlay .goal-preview u { text-decoratio
 @media (prefers-reduced-motion: reduce) {
   .intro-result-scroll-hint,
   .intro-result-scroll-hint span { animation: none !important; }
+}
+
+/* The goal intro and questionnaire use the same responsive phone frame as
+   Home, Missions and Records. Keep the overlay shell viewport-sized so it
+   cannot add a second, differently-sized frame around its card. */
+html body #root .goal-flow-shell.is-fog-overlay {
+  --phone-width: min(calc(100vw - 14px), 430px, calc((var(--fog-visible-height, 100dvh) - 16px) * .4614));
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: var(--fog-visible-height, 100dvh);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html body #root .goal-flow-shell.is-fog-overlay .goal-flow-card {
+  box-sizing: border-box;
+  width: var(--phone-width);
+  height: min(calc(var(--phone-width) * 2.1674), calc(var(--fog-visible-height, 100dvh) - 16px), 932px);
+  max-height: calc(var(--fog-visible-height, 100dvh) - 16px);
+  min-height: 0;
+  aspect-ratio: 430 / 932;
+  container-type: inline-size;
+  overflow: hidden;
+  border: 1px solid rgba(231, 239, 238, .2);
+  border-radius: 24px;
+  background: radial-gradient(ellipse at 78% 48%, rgba(183, 199, 206, .1), transparent 38%), linear-gradient(145deg, rgba(8, 11, 13, .97), rgba(20, 23, 25, .96));
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .42), 0 0 0 1px rgba(255, 255, 255, .025);
+  -webkit-backdrop-filter: blur(14px) saturate(82%);
+  backdrop-filter: blur(14px) saturate(82%);
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-card {
+  padding: 5cqw 5.4cqw 0;
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-card > .simple-header {
+  font-size: clamp(12px, 3.6cqw, 15px);
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-content {
+  padding: 5cqw 0 2cqw;
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-preview {
+  margin-bottom: 4cqw;
+  font-size: clamp(15px, 4.2cqw, 18px);
+  line-height: 1.35;
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-question {
+  padding-bottom: 2.5cqw;
+  font-size: clamp(17px, 4.5cqw, 20px);
+  line-height: 1.25;
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-instruction {
+  margin: 1.5cqw 0 3cqw;
+  font-size: clamp(12px, 3.2cqw, 14px);
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-options { gap: 2cqw; }
+html body #root .goal-flow-shell.is-fog-overlay .answer-option {
+  padding: 2.2cqw 3.6cqw;
+  font-size: clamp(12px, 3.35cqw, 15px);
+  line-height: 1.25;
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-dock {
+  min-height: 0;
+  margin: 0;
+  padding: 2cqw 5.4cqw max(2cqw, env(safe-area-inset-bottom));
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-entry-row { min-height: 0; }
+html body #root .goal-flow-shell.is-fog-overlay .answer-entry-row textarea {
+  min-height: 12cqw;
+  max-height: 20cqw;
+  font-size: clamp(14px, 3.7cqw, 16px);
+}
+html body #root .goal-flow-shell.is-fog-overlay .answer-navigation { gap: 2cqw; }
+html body #root .goal-flow-shell.is-fog-overlay .round-nav-button {
+  width: 9cqw;
+  height: 9cqw;
+  font-size: 5.5cqw;
+}
+@media (max-height: 560px) and (min-width: 600px) {
+  html body #root .goal-flow-shell.is-fog-overlay { --phone-width: min(calc(100vw - 14px), 430px, calc((var(--fog-visible-height, 100dvh) - 16px) * .4614)); }
+  html body #root .product-introduction {
+    width: min(calc(100vw - 14px), 430px, calc((100svh - 16px) * .4614));
+    height: min(calc(100svh - 16px), 932px);
+  }
 }

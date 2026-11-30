@@ -198,7 +198,7 @@ function GoalFlow({ initialScreen, presentation, tutorialReady, onContinue, onRe
                 value={answers[currentPrompt.key]}
                 onChange={(event) => updateAnswer(event.target.value)}
                 placeholder={currentPrompt.question}
-                rows={2}
+                rows={3}
               />
               <nav className="answer-navigation" aria-label="Goal details">
                 {answerStep === 0 && onReturnToIntroduction && (
@@ -237,7 +237,7 @@ function GoalFlow({ initialScreen, presentation, tutorialReady, onContinue, onRe
 
       {screen === "review" && (
         <section className="goal-flow-card review-card">
-          <h1 className="simple-header">YOUR GOAL</h1>
+          <h1 className="simple-header">YOUR GOAL:</h1>
           <p className="review-preview">
             <span>
               I will {getGoalPhrase(answers.goal)}.<br />

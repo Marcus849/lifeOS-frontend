@@ -236,7 +236,7 @@ export default function LifeOSTutorial({ step, theme, onBack, onNext, onSkip, on
       } else {
         targetRef.current = null;
         setSpotlight(null);
-        const maxHeight = Math.min(height * .66, 570, Math.max(0, frameHeight - safeTopInset - safeBottomInset));
+        const maxHeight = Math.min(height * .58, 470, Math.max(0, frameHeight - safeTopInset - safeBottomInset));
         const layout = { bottom: safeBottom, maxHeight, left: cardLeft, width: cardWidth };
         setCardLayout((current) => current.top === undefined && current.bottom === layout.bottom && current.maxHeight === layout.maxHeight && current.left === layout.left && current.width === layout.width ? current : layout);
         resizeObserver?.disconnect();

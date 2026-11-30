@@ -766,6 +766,7 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
                 }}
                 className="mission-hold-outline"
                 viewBox="0 0 100 100"
+                preserveAspectRatio="none"
                 aria-hidden="true"
               >
                 <path className="mission-hold-route" d="M 19 0 H 81 A 19 19 0 0 1 100 19 V 81 A 19 19 0 0 1 81 100 H 19 A 19 19 0 0 1 0 81 V 19 A 19 19 0 0 1 19 0 Z" />

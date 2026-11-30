@@ -1512,7 +1512,8 @@ body {
   width: 85%;
   height: 1cqw;
   min-height: 3px;
-  overflow: visible;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 .home-redesign .home-progress-track span { box-shadow: 0 0 6px rgba(85, 120, 93, .95), 0 0 14px rgba(85, 120, 93, .65); }
 .home-chapter {
