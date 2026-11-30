@@ -27,6 +27,7 @@
   z-index: 1;
   left: 50%;
   display: flex;
+  min-height: 0;
   /* Keep the overlay card inside the 430px app frame, including in desktop
      previews where the browser viewport is wider than the phone mockup. */
   width: min(406px, calc(100vw - 24px));
@@ -42,6 +43,7 @@
   pointer-events: auto;
   animation: lifeos-tutorial-card-in .44s cubic-bezier(.2,.75,.2,1) both;
 }
+.lifeos-tutorial-card { max-height: calc(100dvh - 24px); }
 .lifeos-tutorial.theme-dark .lifeos-tutorial-card { box-shadow: 0 20px 56px rgba(0, 0, 0, .48), inset 0 1px rgba(255, 255, 255, .06); }
 .lifeos-tutorial-card__scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1.1rem 1.2rem .85rem; scrollbar-width: thin; }
 .lifeos-tutorial-progress { display: grid; gap: .5rem; margin-bottom: .8rem; color: var(--tutorial-muted); font: 700 .62rem/1.2 "DM Sans", sans-serif !important; letter-spacing: .11em; }
@@ -54,17 +56,17 @@
 .lifeos-tutorial-callout { display: block; margin: .05rem 0 .65rem; color: var(--tutorial-blue) !important; font: 800 clamp(2rem, 11vw, 2.8rem)/1 "DM Sans", sans-serif !important; letter-spacing: .08em; text-align: center; animation: lifeos-tutorial-callout-in .48s .08s cubic-bezier(.2,.8,.2,1) both; }
 .lifeos-tutorial-copy p { margin: 0 0 .55rem; }
 .lifeos-tutorial-copy p:last-child { margin-bottom: 0; }
-.lifeos-tutorial-scroll-hint { position: sticky; bottom: .2rem; z-index: 2; display: flex; width: max-content; max-width: 100%; align-items: center; justify-content: center; gap: .55rem; margin: .85rem auto .1rem; padding: .48rem .8rem; border: 1px solid rgba(190, 143, 40, .34); border-radius: 999px; background: color-mix(in srgb, var(--tutorial-panel) 88%, #f2ce73); color: #795b18; box-shadow: 0 4px 16px rgba(103, 75, 15, .14); font: 700 .7rem/1 "DM Sans", sans-serif; letter-spacing: .035em; animation: lifeos-tutorial-scroll-hint-in .35s ease both; }
+.lifeos-tutorial-scroll-hint { position: relative; z-index: 2; display: flex; width: max-content; max-width: 100%; align-items: center; justify-content: center; gap: .55rem; margin: .85rem auto .1rem; padding: .48rem .8rem; border: 1px solid rgba(190, 143, 40, .34); border-radius: 999px; background: color-mix(in srgb, var(--tutorial-panel) 96%, #f2ce73); color: #795b18; box-shadow: 0 4px 16px rgba(103, 75, 15, .14); font: 700 .7rem/1 "DM Sans", sans-serif; letter-spacing: .035em; animation: lifeos-tutorial-scroll-hint-in .35s ease both; }
 .lifeos-tutorial-scroll-hint span { display: inline-block; animation: lifeos-tutorial-arrow-bounce .85s ease-in-out infinite alternate; }
 .lifeos-tutorial-scroll-hint span:last-child { animation-delay: .12s; }
 .lifeos-tutorial.theme-dark .lifeos-tutorial-scroll-hint { border-color: rgba(241, 203, 112, .34); background: color-mix(in srgb, var(--tutorial-panel) 84%, #99782f); color: #ffe7a8; }
 .lifeos-tutorial-actions { display: grid; gap: .28rem; flex: 0 0 auto; padding: .65rem 1.2rem .85rem; border-top: 1px solid rgba(118, 140, 154, .14); background: var(--tutorial-panel); }
-.lifeos-tutorial-actions__row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.lifeos-tutorial-actions__row { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, auto); align-items: center; gap: .5rem; }
 .lifeos-tutorial-actions button { min-height: 44px; border: 0; cursor: pointer; font: 600 .84rem/1.2 "DM Sans", sans-serif !important; transition: color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease, filter .18s ease; }
 .lifeos-tutorial-back { min-width: 72px; padding: .55rem .75rem; border-radius: 999px; background: transparent; color: var(--tutorial-muted); }
 .lifeos-tutorial-back:hover:not(:disabled) { background: rgba(83, 118, 143, .09); color: var(--tutorial-ink); }
 .lifeos-tutorial-back:disabled { opacity: .4; cursor: default; }
-.lifeos-tutorial-next { display: inline-flex; min-width: 132px; align-items: center; justify-content: center; gap: .65rem; padding: .65rem 1.05rem; border-radius: 999px; background: #fff; color: #192630; box-shadow: 0 5px 14px rgba(0, 0, 0, .2); }
+.lifeos-tutorial-next { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; justify-content: center; gap: .45rem; padding: .65rem .9rem; border-radius: 999px; background: #fff; color: #192630; box-shadow: 0 5px 14px rgba(0, 0, 0, .2); white-space: normal; }
 .lifeos-tutorial-next:hover { background: #e9edf0; box-shadow: 0 8px 18px rgba(0, 0, 0, .28); transform: translateY(-1px); }
 .lifeos-tutorial-actions button:active { transform: scale(.96); filter: brightness(1.12); }
 .lifeos-tutorial-next:active { transform: scale(.96); box-shadow: 0 2px 7px rgba(0, 0, 0, .22); }
