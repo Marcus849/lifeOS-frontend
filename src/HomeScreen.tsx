@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import ProgressScreen, { type QuestCompletion } from "./ProgressScreen";
 import LifeOSTutorial, { tutorialScreenForStep } from "./LifeOSTutorial";
 import { ACTIVE_GOAL_ID_KEY, archiveGoalAndActivate, clearArchivedGoalIndex, createGoalId, loadArchivedGoals, type ArchivedGoal } from "./goal-journeys";
+import { completeBackendMainQuest, completeBackendMission, getBackendQuestProgress, getBackendSparkBalance } from "./lifeos-api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1740,11 +1741,22 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
   const [userId] = useState(getOrCreateLocalUserId);
   const tutorialStorageKey = `lifeos-tutorial-complete-v1-${userId}`;
   const [tutorialStep, setTutorialStep] = useState<number | null>(null);
+  const [backendError, setBackendError] = useState("");
+  const [lastRewardAmount, setLastRewardAmount] = useState(0);
   const [sparkBalance, setSparkBalance] = useState(() => {
     try { return Math.max(0, Number(window.localStorage.getItem(`lifeos-sparks-${userId}`)) || 0); }
     catch { return 0; }
   });
   const [shownSparkBalance, setShownSparkBalance] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void getBackendSparkBalance().then((balance) => {
+      if (!active) return;
+      setSparkBalance(balance);
+      try { window.localStorage.setItem(`lifeos-sparks-${userId}`, String(balance)); } catch { /* The server remains the source of truth. */ }
+    }).catch(() => { /* Keep the cached balance visible if the API is temporarily unavailable. */ });
+    return () => { active = false; };
+  }, [userId]);
   const [sparkReward, setSparkReward] = useState<SparkReward | null>(null);
   const sparkRewardSequence = useRef(0);
   const pendingSparkUnitsRef = useRef(0);
@@ -1810,6 +1822,16 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
   const signupStorageError = signupDetails.error;
   const [initialQuestProgress] = useState(() => loadQuestProgress(userId));
   const [questProgress, setQuestProgress] = useState(initialQuestProgress.progress);
+  const backendQuestTitles = quest.nodes.map((node) => node.title).join("\n");
+  useEffect(() => {
+    let active = true;
+    void getBackendQuestProgress(userId, backendQuestTitles.split("\n").filter(Boolean), "Meet the chapter challenge").then((progress) => {
+      if (!active) return;
+      setQuestProgress(progress);
+      try { window.localStorage.setItem("lifeos-progress-" + userId, JSON.stringify(progress)); } catch { /* The backend remains the source of truth. */ }
+    }).catch(() => { /* Keep the browser cache visible if the API is temporarily unavailable. */ });
+    return () => { active = false; };
+  }, [userId, backendQuestTitles]);
   const [progressStorageError, setProgressStorageError] = useState(initialQuestProgress.error);
   const [archivedGoals] = useState(loadArchivedGoals);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -2076,27 +2098,39 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
     }
   };
 
-  const completeSelectedQuest = () => {
-    const rewardAmount = selectedIsBoss ? 50 : 10;
-    const rewardPieces = makeSparkPieces(rewardAmount);
-    setCompletionComment(QUEST_COMPLETION_COMMENTS[Math.floor(Math.random() * QUEST_COMPLETION_COMMENTS.length)]);
-    if (selectedIsBoss) {
-      if (!saveQuestCompletion({ title: selectedTitle, completedAt: new Date().toISOString(), kind: "chapter" })) {
-        setQuestModal("boss-open");
+  const completeSelectedQuest = async () => {
+    setBackendError("");
+    try {
+      const reward = selectedIsBoss
+        ? await completeBackendMainQuest(userId)
+        : await completeBackendMission(userId, selectedTitle);
+      const rewardAmount = reward.sparks;
+      const rewardPieces = makeSparkPieces(rewardAmount);
+      setLastRewardAmount(rewardAmount);
+      setCompletionComment(QUEST_COMPLETION_COMMENTS[Math.floor(Math.random() * QUEST_COMPLETION_COMMENTS.length)]);
+      if (selectedIsBoss) {
+        if (!saveQuestCompletion({ title: selectedTitle, completedAt: new Date().toISOString(), kind: "chapter" })) {
+          setBackendError("The backend recorded this completion, but this browser could not save the celebration state.");
+          setQuestModal("boss-open");
+          return;
+        }
+        earnSparks(rewardPieces, questCardRef.current, 16, true);
+        setSelectedQuestIndex(quest.nodes.length + 1);
+        setQuestModal("boss-success");
         return;
       }
-      earnSparks(rewardPieces, questCardRef.current, 16, true);
-      setSelectedQuestIndex(quest.nodes.length + 1);
-      setQuestModal("boss-success");
-      return;
+      if (!saveQuestCompletion({ title: selectedTitle, completedAt: new Date().toISOString(), kind: "quest" })) {
+        setBackendError("The backend recorded this completion, but this browser could not save the celebration state.");
+        setQuestModal("open");
+        return;
+      }
+      earnSparks(rewardPieces, questCardRef.current);
+      setSelectedQuestIndex((index) => Math.min(index + 1, quest.nodes.length));
+      setQuestModal("success");
+    } catch (error) {
+      setBackendError(error instanceof Error ? error.message : "The backend could not save this completion.");
+      setQuestModal(selectedIsBoss ? "boss-open" : "open");
     }
-    if (!saveQuestCompletion({ title: selectedTitle, completedAt: new Date().toISOString(), kind: "quest" })) {
-      setQuestModal("open");
-      return;
-    }
-    earnSparks(rewardPieces, questCardRef.current);
-    setSelectedQuestIndex((index) => Math.min(index + 1, quest.nodes.length));
-    setQuestModal("success");
   };
 
   const replayJourneyFinale = () => {
@@ -2270,10 +2304,10 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
           <QuestModal
             success={questModal === "success" || questModal === "boss-success"}
             boss={questModal === "boss-open" || questModal === "boss-success"}
-            error={progressStorageError}
+            error={backendError || progressStorageError}
             theme={theme}
             comment={completionComment}
-            sparks={questModal === "boss-success" ? 50 : 10}
+            sparks={lastRewardAmount}
             onClose={() => setQuestModal("closed")}
             onComplete={completeSelectedQuest}
             onStartNewGoal={startNewGoal}

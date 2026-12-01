@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import HomeScreen from "./HomeScreen";
 import { ACTIVE_GOAL_ID_KEY, type ArchivedGoal } from "./goal-journeys";
+import { createBackendGoal } from "./lifeos-api";
 import "./welcome.css";
 
 type Answers = {
@@ -58,11 +59,12 @@ function GoalFlow({ initialScreen, presentation, tutorialReady, onContinue, onRe
   onReturnToIntroduction?: () => void;
 }) {
   const shellRef = useRef<HTMLElement>(null);
-  const [screen, setScreen] = useState<"map" | "answers" | "review" | "loading" | "home">(initialScreen);
+  const [screen, setScreen] = useState<"map" | "answers" | "review" | "loading" | "connection-error" | "home">(initialScreen);
   const [answerStep, setAnswerStep] = useState(0);
   const [answers, setAnswers] = useState<Answers>({ goal: "", startingPoint: "", obstacle: "" });
   const [homeInstance, setHomeInstance] = useState(0);
   const [creatingGoalFromHome, setCreatingGoalFromHome] = useState(false);
+  const [connectionError, setConnectionError] = useState("");
   const previousHomeJourney = useRef<{ answers: Answers; id: string } | null>(null);
   const currentPrompt = prompts[answerStep];
   const updateAnswer = (value: string) => {
@@ -97,15 +99,24 @@ function GoalFlow({ initialScreen, presentation, tutorialReady, onContinue, onRe
 
   useEffect(() => {
     if (screen !== "loading") return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(() => {
-      setScreen("home");
+    let cancelled = false;
+    void createBackendGoal({
+      goal: getGoalPhrase(answers.goal || "goal"),
+      startingPoint: answers.startingPoint,
+      obstacle: answers.obstacle,
+    }).then(() => {
+      if (cancelled) return;
       setCreatingGoalFromHome(false);
       previousHomeJourney.current = null;
+      setScreen("home");
       onContinue?.();
-    }, reducedMotion ? 450 : 1800);
-    return () => window.clearTimeout(timer);
-  }, [screen, onContinue]);
+    }).catch((error: unknown) => {
+      if (cancelled) return;
+      setConnectionError(error instanceof Error ? error.message : "Could not connect to the LifeOS backend.");
+      setScreen("connection-error");
+    });
+    return () => { cancelled = true; };
+  }, [screen, answers, onContinue]);
 
   if (screen === "home") return <HomeScreen
     key={homeInstance}
@@ -127,6 +138,18 @@ function GoalFlow({ initialScreen, presentation, tutorialReady, onContinue, onRe
 
   return (
     <main ref={shellRef} className={`goal-flow-shell${presentation === "fog" ? " is-fog-overlay" : ""}`}>
+
+      {screen === "connection-error" && (
+        <section className="goal-flow-card review-card" role="alert">
+          <h1 className="simple-header">Couldn’t connect to LifeOS</h1>
+          <p>{connectionError}</p>
+          <p>Check that the backend is running, its database is configured, and VITE_API_BASE_URL points to it.</p>
+          <div className="review-actions">
+            <button className="review-note" type="button" onClick={() => setScreen("map")}>Back</button>
+            <button className="wide-button" type="button" onClick={() => { setConnectionError(""); setScreen("loading"); }}>Try again</button>
+          </div>
+        </section>
+      )}
 
       {screen === "map" && (
         <section className="goal-flow-card map-card">
