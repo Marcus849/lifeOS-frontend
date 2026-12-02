@@ -12,6 +12,9 @@ export type ArchivedGoal = GoalAnswers & {
 };
 
 export const ACTIVE_GOAL_ID_KEY = "lifeos-local-user-id";
+export const INTRO_COMPLETE_KEY = "lifeos-introduction-complete-v1";
+export const ACTIVE_GOAL_ANSWERS_KEY = "lifeos-active-goal-answers-v1";
+export const GOAL_SETUP_IN_PROGRESS_KEY = "lifeos-goal-setup-in-progress-v1";
 const ACCOUNT_ID_KEY = "lifeos-local-account-id";
 
 function archivesKey() {

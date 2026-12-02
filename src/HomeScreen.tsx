@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { createPortal } from "react-dom";
 import ProgressScreen, { type QuestCompletion } from "./ProgressScreen";
 import LifeOSTutorial, { tutorialScreenForStep } from "./LifeOSTutorial";
-import { ACTIVE_GOAL_ID_KEY, archiveGoalAndActivate, clearArchivedGoalIndex, createGoalId, loadArchivedGoals, type ArchivedGoal } from "./goal-journeys";
-import { completeBackendMainQuest, completeBackendMission, getBackendQuestProgress, getBackendSparkBalance } from "./lifeos-api";
+import { ACTIVE_GOAL_ANSWERS_KEY, ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, INTRO_COMPLETE_KEY, archiveGoalAndActivate, clearArchivedGoalIndex, createGoalId, loadArchivedGoals, type ArchivedGoal } from "./goal-journeys";
+import { completeBackendMainQuest, completeBackendMission, deleteBackendAccount, getBackendQuestProgress, getBackendSparkBalance } from "./lifeos-api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -55,8 +55,17 @@ function getQuestTracePath(geometry: QuestTraceGeometry) {
   return `M ${radii.topLeft.x} 0 H ${width - radii.topRight.x} A ${radii.topRight.x} ${radii.topRight.y} 0 0 1 ${width} ${radii.topRight.y} V ${height - radii.bottomRight.y} A ${radii.bottomRight.x} ${radii.bottomRight.y} 0 0 1 ${width - radii.bottomRight.x} ${height} H ${radii.bottomLeft.x} A ${radii.bottomLeft.x} ${radii.bottomLeft.y} 0 0 1 0 ${height - radii.bottomLeft.y} V ${radii.topLeft.y} A ${radii.topLeft.x} ${radii.topLeft.y} 0 0 1 ${radii.topLeft.x} 0 Z`;
 }
 
+function applyQuestTraceGeometry(svg: SVGSVGElement, path: SVGPathElement, geometry: QuestTraceGeometry) {
+  svg.setAttribute("viewBox", `0 0 ${geometry.width} ${geometry.height}`);
+  svg.style.inset = "auto";
+  svg.style.left = `${-geometry.borderLeft / 2}px`;
+  svg.style.top = `${-geometry.borderTop / 2}px`;
+  svg.style.width = `${geometry.width}px`;
+  svg.style.height = `${geometry.height}px`;
+  path.setAttribute("d", getQuestTracePath(geometry));
+}
+
 function measureQuestTraceGeometry(element: HTMLElement): QuestTraceGeometry | null {
-  const bounds = element.getBoundingClientRect();
   const styles = window.getComputedStyle(element);
   const borders = {
     top: Number.parseFloat(styles.borderTopWidth),
@@ -66,15 +75,23 @@ function measureQuestTraceGeometry(element: HTMLElement): QuestTraceGeometry | n
   };
   if (!Object.values(borders).every(Number.isFinite)) return null;
 
-  const width = bounds.width - (borders.left + borders.right) / 2;
-  const height = bounds.height - (borders.top + borders.bottom) / 2;
+  const cssWidth = Number.parseFloat(styles.width);
+  const cssHeight = Number.parseFloat(styles.height);
+  const paddingWidth = Number.parseFloat(styles.paddingLeft) + Number.parseFloat(styles.paddingRight);
+  const paddingHeight = Number.parseFloat(styles.paddingTop) + Number.parseFloat(styles.paddingBottom);
+  if (![cssWidth, cssHeight, paddingWidth, paddingHeight].every(Number.isFinite)) return null;
+
+  const borderBoxWidth = cssWidth + (styles.boxSizing === "border-box" ? 0 : paddingWidth + borders.left + borders.right);
+  const borderBoxHeight = cssHeight + (styles.boxSizing === "border-box" ? 0 : paddingHeight + borders.top + borders.bottom);
+  const width = borderBoxWidth - (borders.left + borders.right) / 2;
+  const height = borderBoxHeight - (borders.top + borders.bottom) / 2;
   if (width <= 0 || height <= 0) return null;
 
   const outerRadii = {
-    topLeft: parseCornerRadius(styles.borderTopLeftRadius, bounds.width, bounds.height),
-    topRight: parseCornerRadius(styles.borderTopRightRadius, bounds.width, bounds.height),
-    bottomRight: parseCornerRadius(styles.borderBottomRightRadius, bounds.width, bounds.height),
-    bottomLeft: parseCornerRadius(styles.borderBottomLeftRadius, bounds.width, bounds.height),
+    topLeft: parseCornerRadius(styles.borderTopLeftRadius, borderBoxWidth, borderBoxHeight),
+    topRight: parseCornerRadius(styles.borderTopRightRadius, borderBoxWidth, borderBoxHeight),
+    bottomRight: parseCornerRadius(styles.borderBottomRightRadius, borderBoxWidth, borderBoxHeight),
+    bottomLeft: parseCornerRadius(styles.borderBottomLeftRadius, borderBoxWidth, borderBoxHeight),
   };
   if (!Object.values(outerRadii).every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) return null;
 
@@ -612,13 +629,7 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
 
     const geometry = measureQuestTraceGeometry(card);
     if (!geometry) return;
-    svg.setAttribute("viewBox", `0 0 ${geometry.width} ${geometry.height}`);
-    svg.style.inset = "auto";
-    svg.style.left = `${-geometry.borderLeft / 2}px`;
-    svg.style.top = `${-geometry.borderTop / 2}px`;
-    svg.style.width = `${geometry.width}px`;
-    svg.style.height = `${geometry.height}px`;
-    path.setAttribute("d", getQuestTracePath(geometry));
+    applyQuestTraceGeometry(svg, path, geometry);
     setQuestTraceProgress(path, dot, 0);
 
     missionHoldingIdRef.current = id;
@@ -1611,7 +1622,7 @@ function ProfileSheet({
   onRestoreGoal,
 }: {
   onClose: () => void;
-  onDeleteData: () => boolean;
+  onDeleteData: () => Promise<boolean>;
   onRestartTutorial: () => void;
   archives: ArchivedGoal[];
   activeGoalId: string;
@@ -1655,15 +1666,16 @@ function ProfileSheet({
     setNotice("Account creation isn't connected yet. Your progress is saved on this device.");
   };
 
-  const deleteData = () => {
-    if (!window.confirm("Delete your saved records, reflections, and quest progress from this device? This can't be undone.")) return;
-    if (onDeleteData()) {
+  const deleteData = async () => {
+    if (!window.confirm("Delete this account and all of its goals and saved data from LifeOS and this device? This can't be undone.")) return;
+    setNotice("Deleting account data…");
+    if (await onDeleteData()) {
       setName("Guest user");
       setEmail("");
-      setNotice("Your local records, reflections, and quest progress have been deleted.");
+      setNotice("Your account and all saved goal data have been deleted.");
       window.location.reload();
     } else {
-      setNotice("Your data couldn't be deleted. Please check this browser's storage and try again.");
+      setNotice("Your account couldn't be deleted from LifeOS. Please check the backend connection and try again.");
     }
   };
 
@@ -2071,8 +2083,9 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
     }
   };
 
-  const deleteLocalUserData = () => {
+  const deleteLocalUserData = async () => {
     try {
+      await deleteBackendAccount();
       const journeyIds = new Set([userId, ...archivedGoals.map((goal) => goal.id)]);
       journeyIds.forEach((journeyId) => {
         window.localStorage.removeItem(`lifeos-records-${journeyId}`);
@@ -2086,6 +2099,9 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
       });
       clearArchivedGoalIndex();
       window.localStorage.removeItem(ACTIVE_GOAL_ID_KEY);
+      window.localStorage.removeItem(INTRO_COMPLETE_KEY);
+      window.localStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
+      window.localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
       window.localStorage.removeItem("lifeos-username");
       window.localStorage.removeItem("lifeos-email");
       setQuestProgress({ completionHistory: [] });
@@ -2172,6 +2188,14 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
     const path = questRouteRef.current;
     const dot = questDotRef.current;
     if (!path || !dot) return;
+
+    const card = questCardRef.current;
+    const currentGeometry = card ? measureQuestTraceGeometry(card) : null;
+    const svg = path.ownerSVGElement;
+    if (currentGeometry && svg) {
+      applyQuestTraceGeometry(svg, path, currentGeometry);
+      setTraceGeometry(currentGeometry);
+    }
 
     setIsHolding(true);
     questTraceCompleteRef.current = false;

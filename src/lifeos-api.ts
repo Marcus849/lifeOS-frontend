@@ -6,6 +6,13 @@ const PENDING_GOAL_KEY = "lifeos-pending-backend-goal-v1";
 type ApiErrorBody = { error?: string };
 export type GoalSetupInput = { goal: string; startingPoint: string; obstacle: string };
 
+export async function checkBackendHealth() {
+  const response = await fetch(`${API_BASE_URL}/health`, { cache: "no-store" });
+  if (!response.ok) return false;
+  const result = await response.json() as { status?: string };
+  return result.status === "ok";
+}
+
 async function request<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
   const token = authenticated ? localStorage.getItem(TOKEN_KEY) : null;
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -114,6 +121,29 @@ export function createBackendGoal(input: GoalSetupInput) {
     goalSetupPromise = createBackendGoalOnce(input).finally(() => { goalSetupPromise = null; });
   }
   return goalSetupPromise;
+}
+
+export async function getBackendGoalTitle(goalId: string) {
+  await ensureGuestSession();
+  const snapshot = await request<{
+    goal?: { title?: string; statement?: string };
+    journey?: { goal?: { title?: string; statement?: string } };
+  }>(`/api/journey?goalId=${encodeURIComponent(goalId)}`);
+  const goal = snapshot.goal ?? snapshot.journey?.goal;
+  const title = goal?.title?.trim();
+  if (title) return title;
+  return goal?.statement?.match(/^I will\s+(.+?)(?:[.!?]|$)/i)?.[1]?.trim() ?? "";
+}
+
+export async function deleteBackendAccount() {
+  await ensureGuestSession();
+  await request<void>("/api/account", {
+    method: "DELETE",
+    body: JSON.stringify({}),
+  });
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(PENDING_GOAL_KEY);
+  guestSessionPromise = null;
 }
 
 export async function getBackendQuestProgress(goalId: string, questTitles: string[], mainQuestTitle: string) {

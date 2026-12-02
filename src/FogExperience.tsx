@@ -1,8 +1,39 @@
 import { useEffect, useRef, useState } from "react";
 import App from "./App";
 import FogWorldTest from "./FogWorldTest";
+import { ACTIVE_GOAL_ANSWERS_KEY, ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, INTRO_COMPLETE_KEY, type GoalAnswers } from "./goal-journeys";
+import { getBackendGoalTitle } from "./lifeos-api";
 import "./FogExperience.css";
 import "./ProductIntroduction.css";
+
+function getSavedGoalAnswers(): GoalAnswers {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_GOAL_ANSWERS_KEY);
+    if (!raw) return { goal: "", startingPoint: "", obstacle: "" };
+    const saved = JSON.parse(raw) as Partial<GoalAnswers>;
+    return {
+      goal: typeof saved.goal === "string" ? saved.goal : "",
+      startingPoint: typeof saved.startingPoint === "string" ? saved.startingPoint : "",
+      obstacle: typeof saved.obstacle === "string" ? saved.obstacle : "",
+    };
+  } catch {
+    return { goal: "", startingPoint: "", obstacle: "" };
+  }
+}
+
+function getInitialExperience() {
+  try {
+    const hasSavedGoal = Boolean(window.localStorage.getItem(ACTIVE_GOAL_ID_KEY));
+    const introductionComplete = window.localStorage.getItem(INTRO_COMPLETE_KEY) === "true";
+    const goalSetupInProgress = window.localStorage.getItem(GOAL_SETUP_IN_PROGRESS_KEY) === "true";
+    return {
+      stage: goalSetupInProgress ? "goal-answers" as const : hasSavedGoal || introductionComplete ? "home" as const : "intro" as const,
+      answers: getSavedGoalAnswers(),
+    };
+  } catch {
+    return { stage: "intro" as const, answers: { goal: "", startingPoint: "", obstacle: "" } };
+  }
+}
 
 const introduction = [
   {
@@ -75,11 +106,32 @@ function IntroResultExample() {
 
 export default function FogExperience() {
   const [introStep, setIntroStep] = useState(0);
-  const [stage, setStage] = useState<"intro" | "goal-answers" | "home">("intro");
+  const [initialExperience] = useState(getInitialExperience);
+  const [stage, setStage] = useState<"intro" | "goal-answers" | "home">(initialExperience.stage);
+  const [goalAnswers, setGoalAnswers] = useState<GoalAnswers>(initialExperience.answers);
   const exampleScrollRef = useRef<HTMLDivElement>(null);
   const exampleHasScrolled = useRef(false);
   const [showExampleScrollHint, setShowExampleScrollHint] = useState(false);
   const isLastIntroStep = introStep === introduction.length - 1;
+
+  useEffect(() => {
+    if (initialExperience.stage !== "home" || goalAnswers.goal.trim()) return;
+    let active = true;
+    let goalId = "";
+    try { goalId = window.localStorage.getItem(ACTIVE_GOAL_ID_KEY) || ""; } catch { /* Keep the saved home screen available without browser storage. */ }
+    if (!goalId) return;
+
+    void getBackendGoalTitle(goalId).then((goal) => {
+      if (!active || !goal) return;
+      setGoalAnswers((current) => {
+        if (current.goal.trim()) return current;
+        const restored = { ...current, goal };
+        try { window.localStorage.setItem(ACTIVE_GOAL_ANSWERS_KEY, JSON.stringify(restored)); } catch { /* Keep the restored goal visible for this session. */ }
+        return restored;
+      });
+    }).catch(() => { /* Keep the saved home screen open if the backend is offline. */ });
+    return () => { active = false; };
+  }, [goalAnswers.goal, initialExperience.stage]);
 
   useEffect(() => {
     const scrollBox = exampleScrollRef.current;
@@ -107,6 +159,7 @@ export default function FogExperience() {
     if (isLastIntroStep) {
       // Carry the dark introduction into the app and its first-run tutorial.
       document.documentElement.dataset.lifeosTheme = "dark";
+      try { window.localStorage.setItem(GOAL_SETUP_IN_PROGRESS_KEY, "true"); } catch { /* The current screen remains usable if browser storage is unavailable. */ }
       setStage("goal-answers");
     }
     else setIntroStep((step) => step + 1);
@@ -157,11 +210,21 @@ export default function FogExperience() {
       {(stage === "goal-answers" || stage === "home") && (
         <div className="fog-experience-app fog-experience-app--overlay">
           <App
-            initialScreen="answers"
+            initialScreen={stage === "home" ? "home" : "answers"}
             presentation="fog"
             tutorialReady={stage === "home"}
-            onContinue={() => setStage("home")}
+            initialAnswers={goalAnswers}
+            onContinue={({ answers }) => {
+              setGoalAnswers(answers);
+              try {
+                window.localStorage.setItem(ACTIVE_GOAL_ANSWERS_KEY, JSON.stringify(answers));
+                window.localStorage.setItem(INTRO_COMPLETE_KEY, "true");
+                window.localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
+              } catch { /* The backend goal remains saved if browser storage is unavailable. */ }
+              setStage("home");
+            }}
             onReturnToIntroduction={() => {
+              try { window.localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY); } catch { /* Return to the introduction for this session. */ }
               setIntroStep(introduction.length - 1);
               setStage("intro");
             }}

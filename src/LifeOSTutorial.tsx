@@ -215,17 +215,17 @@ export default function LifeOSTutorial({ step, theme, onBack, onNext, onSkip, on
         };
         setSpotlight((current) => current && current.x === nextSpotlight.x && current.y === nextSpotlight.y && current.width === nextSpotlight.width && current.height === nextSpotlight.height && current.radius === nextSpotlight.radius ? current : nextSpotlight);
 
-        const cardHeight = cardRef.current?.getBoundingClientRect().height ?? Math.min(height * .46, 340);
+        const cardHeight = cardRef.current?.getBoundingClientRect().height ?? Math.min(height * .44, 320);
         const gap = 14;
         const above = Math.max(0, bounds.top - safeTop - gap);
         const below = Math.max(0, frameSafeBottom - bounds.bottom - gap);
         const placeAbove = above >= cardHeight || above >= below;
         if (placeAbove) {
-          const maxHeight = Math.min(cardHeight, above);
+          const maxHeight = Math.min(cardHeight, above, height * .5);
           const layout = { top: Math.max(safeTop, bounds.top - gap - maxHeight) + offsetTop, bottom: 0, maxHeight, left: cardLeft, width: cardWidth };
           setCardLayout((current) => current.top === layout.top && current.maxHeight === layout.maxHeight && current.left === layout.left && current.width === layout.width ? current : layout);
         } else {
-          const maxHeight = Math.min(cardHeight, below);
+          const maxHeight = Math.min(cardHeight, below, height * .5);
           const layout = { top: bounds.bottom + gap + offsetTop, bottom: 0, maxHeight, left: cardLeft, width: cardWidth };
           setCardLayout((current) => current.top === layout.top && current.maxHeight === layout.maxHeight && current.left === layout.left && current.width === layout.width ? current : layout);
         }
@@ -236,7 +236,7 @@ export default function LifeOSTutorial({ step, theme, onBack, onNext, onSkip, on
       } else {
         targetRef.current = null;
         setSpotlight(null);
-        const maxHeight = Math.min(height * .58, 470, Math.max(0, frameHeight - safeTopInset - safeBottomInset));
+        const maxHeight = Math.min(height * .5, 390, Math.max(0, frameHeight - safeTopInset - safeBottomInset));
         const layout = { bottom: safeBottom, maxHeight, left: cardLeft, width: cardWidth };
         setCardLayout((current) => current.top === undefined && current.bottom === layout.bottom && current.maxHeight === layout.maxHeight && current.left === layout.left && current.width === layout.width ? current : layout);
         resizeObserver?.disconnect();

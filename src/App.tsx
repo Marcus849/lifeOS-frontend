@@ -1,8 +1,61 @@
 import { useEffect, useRef, useState } from "react";
 import HomeScreen from "./HomeScreen";
-import { ACTIVE_GOAL_ID_KEY, type ArchivedGoal } from "./goal-journeys";
-import { createBackendGoal } from "./lifeos-api";
+import { ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, type ArchivedGoal, type GoalAnswers } from "./goal-journeys";
+import { checkBackendHealth, createBackendGoal } from "./lifeos-api";
 import "./welcome.css";
+
+function BackendConnectionBadge() {
+  const [connected, setConnected] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const check = async () => {
+      try {
+        const result = await checkBackendHealth();
+        if (active) setConnected(result);
+      } catch {
+        if (active) setConnected(false);
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => { void check(); }, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const label = connected === null ? "Checking backend" : connected ? "Backend connected" : "Backend offline";
+  const color = connected === null ? "#d8b84c" : connected ? "#45d483" : "#ee6b6b";
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: "fixed",
+        top: 12,
+        right: 12,
+        zIndex: 10000,
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        padding: "8px 12px",
+        border: `1px solid ${color}`,
+        borderRadius: 999,
+        background: "rgba(5, 15, 30, 0.94)",
+        color: "#f3f7fb",
+        font: "600 12px/1 system-ui, sans-serif",
+        boxShadow: "0 4px 18px rgba(0,0,0,.28)",
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{ width: 8, height: 8, borderRadius: "50%", background: color, boxShadow: `0 0 8px ${color}` }}
+      />
+      {label}
+    </div>
+  );
+}
 
 type Answers = {
   goal: string;
@@ -51,17 +104,18 @@ function getPromptText(answers: Answers, key: keyof Answers) {
   return `I ${getObstaclePhrase(answers.obstacle)}.`;
 }
 
-function GoalFlow({ initialScreen, presentation, tutorialReady, onContinue, onReturnToIntroduction }: {
-  initialScreen: "answers";
+function GoalFlow({ initialScreen, initialAnswers, presentation, tutorialReady, onContinue, onReturnToIntroduction }: {
+  initialScreen: "answers" | "home";
+  initialAnswers?: GoalAnswers;
   presentation: "fog";
   tutorialReady?: boolean;
-  onContinue?: () => void;
+  onContinue?: (result: { answers: GoalAnswers; goalId: string }) => void;
   onReturnToIntroduction?: () => void;
 }) {
   const shellRef = useRef<HTMLElement>(null);
   const [screen, setScreen] = useState<"map" | "answers" | "review" | "loading" | "connection-error" | "home">(initialScreen);
   const [answerStep, setAnswerStep] = useState(0);
-  const [answers, setAnswers] = useState<Answers>({ goal: "", startingPoint: "", obstacle: "" });
+  const [answers, setAnswers] = useState<Answers>(initialAnswers ?? { goal: "", startingPoint: "", obstacle: "" });
   const [homeInstance, setHomeInstance] = useState(0);
   const [creatingGoalFromHome, setCreatingGoalFromHome] = useState(false);
   const [connectionError, setConnectionError] = useState("");
@@ -104,12 +158,12 @@ function GoalFlow({ initialScreen, presentation, tutorialReady, onContinue, onRe
       goal: getGoalPhrase(answers.goal || "goal"),
       startingPoint: answers.startingPoint,
       obstacle: answers.obstacle,
-    }).then(() => {
+    }).then((goalId) => {
       if (cancelled) return;
       setCreatingGoalFromHome(false);
       previousHomeJourney.current = null;
       setScreen("home");
-      onContinue?.();
+      onContinue?.({ answers, goalId });
     }).catch((error: unknown) => {
       if (cancelled) return;
       setConnectionError(error instanceof Error ? error.message : "Could not connect to the LifeOS backend.");
@@ -118,25 +172,33 @@ function GoalFlow({ initialScreen, presentation, tutorialReady, onContinue, onRe
     return () => { cancelled = true; };
   }, [screen, answers, onContinue]);
 
-  if (screen === "home") return <HomeScreen
-    key={homeInstance}
-    answers={answerHome}
-    tutorialReady={tutorialReady ?? false}
-    onStartNewGoal={(previousGoalId) => {
-      previousHomeJourney.current = { answers, id: previousGoalId };
-      setCreatingGoalFromHome(true);
-      setAnswers({ goal: "", startingPoint: "", obstacle: "" });
-      setAnswerStep(0);
-      setScreen("answers");
-    }}
-    onRestoreGoal={(archivedGoal) => {
-      setAnswers({ goal: archivedGoal.goal, startingPoint: archivedGoal.startingPoint, obstacle: archivedGoal.obstacle });
-      setAnswerStep(0);
-      setHomeInstance((instance) => instance + 1);
-    }}
-  />;
+  if (screen === "home") return (
+    <>
+      <BackendConnectionBadge />
+      <HomeScreen
+        key={homeInstance}
+        answers={answerHome}
+        tutorialReady={tutorialReady ?? false}
+        onStartNewGoal={(previousGoalId) => {
+          try { window.localStorage.setItem(GOAL_SETUP_IN_PROGRESS_KEY, "true"); } catch { /* Keep new goal setup available for this session. */ }
+          previousHomeJourney.current = { answers, id: previousGoalId };
+          setCreatingGoalFromHome(true);
+          setAnswers({ goal: "", startingPoint: "", obstacle: "" });
+          setAnswerStep(0);
+          setScreen("answers");
+        }}
+        onRestoreGoal={(archivedGoal) => {
+          setAnswers({ goal: archivedGoal.goal, startingPoint: archivedGoal.startingPoint, obstacle: archivedGoal.obstacle });
+          setAnswerStep(0);
+          setHomeInstance((instance) => instance + 1);
+        }}
+      />
+    </>
+  );
 
   return (
+    <>
+    <BackendConnectionBadge />
     <main ref={shellRef} className={`goal-flow-shell${presentation === "fog" ? " is-fog-overlay" : ""}`}>
 
       {screen === "connection-error" && (
@@ -231,6 +293,7 @@ function GoalFlow({ initialScreen, presentation, tutorialReady, onContinue, onRe
                       setAnswers(previousHomeJourney.current.answers);
                       previousHomeJourney.current = null;
                       setCreatingGoalFromHome(false);
+                      try { window.localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY); } catch { /* The existing goal remains active for this session. */ }
                       setScreen("home");
                       return;
                     }
@@ -275,15 +338,17 @@ function GoalFlow({ initialScreen, presentation, tutorialReady, onContinue, onRe
         </section>
       )}
     </main>
+    </>
   );
 }
 
-export default function App({ initialScreen = "answers", presentation = "fog", tutorialReady, onContinue, onReturnToIntroduction }: {
-  initialScreen?: "answers";
+export default function App({ initialScreen = "answers", initialAnswers, presentation = "fog", tutorialReady, onContinue, onReturnToIntroduction }: {
+  initialScreen?: "answers" | "home";
+  initialAnswers?: GoalAnswers;
   presentation?: "fog";
   tutorialReady?: boolean;
-  onContinue?: () => void;
+  onContinue?: (result: { answers: GoalAnswers; goalId: string }) => void;
   onReturnToIntroduction?: () => void;
 }) {
-  return <GoalFlow initialScreen={initialScreen} presentation={presentation} tutorialReady={tutorialReady} onContinue={onContinue} onReturnToIntroduction={onReturnToIntroduction} />;
+  return <GoalFlow initialScreen={initialScreen} initialAnswers={initialAnswers} presentation={presentation} tutorialReady={tutorialReady} onContinue={onContinue} onReturnToIntroduction={onReturnToIntroduction} />;
 }

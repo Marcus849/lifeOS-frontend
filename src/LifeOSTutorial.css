@@ -67,6 +67,7 @@
 .lifeos-tutorial-back:hover:not(:disabled) { background: rgba(83, 118, 143, .09); color: var(--tutorial-ink); }
 .lifeos-tutorial-back:disabled { opacity: .4; cursor: default; }
 .lifeos-tutorial-next { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; justify-content: center; gap: .45rem; padding: .65rem .9rem; border-radius: 999px; background: #fff; color: #192630; box-shadow: 0 5px 14px rgba(0, 0, 0, .2); white-space: normal; }
+.lifeos-tutorial.is-conclusion .lifeos-tutorial-next { gap: .25rem; padding: .55rem .7rem; font-size: .64rem !important; }
 .lifeos-tutorial-next:hover { background: #e9edf0; box-shadow: 0 8px 18px rgba(0, 0, 0, .28); transform: translateY(-1px); }
 .lifeos-tutorial-actions button:active { transform: scale(.96); filter: brightness(1.12); }
 .lifeos-tutorial-next:active { transform: scale(.96); box-shadow: 0 2px 7px rgba(0, 0, 0, .22); }
@@ -75,15 +76,15 @@
 .lifeos-tutorial-skip:hover { color: var(--tutorial-ink); text-decoration: underline; text-underline-offset: 3px; }
 .lifeos-tutorial-actions button:focus-visible { outline: 3px solid rgba(101, 183, 232, .52); outline-offset: 2px; }
 
-.lifeos-tutorial-demo { margin-top: .75rem; padding: .7rem; border: 1px solid rgba(78, 132, 169, .28); border-radius: 14px; background: linear-gradient(145deg, #f4f8fb, #fff); color: #314b5d; }
+.lifeos-tutorial-demo { box-sizing: border-box; min-width: 0; max-width: 100%; margin-top: .55rem; padding: .5rem; border: 1px solid rgba(78, 132, 169, .28); border-radius: 14px; background: linear-gradient(145deg, #f4f8fb, #fff); color: #314b5d; }
 .lifeos-tutorial.theme-dark .lifeos-tutorial-demo { border-color: rgba(178, 207, 226, .25); background: linear-gradient(145deg, #2a343c, #252d33); color: #e6edf2; }
 .lifeos-tutorial-demo[data-tutorial-demo] { outline: 2px solid rgba(93, 160, 205, .7); outline-offset: 3px; box-shadow: 0 0 0 6px rgba(93, 160, 205, .09); animation: lifeos-tutorial-demo-in .5s cubic-bezier(.2,.75,.2,1) both, lifeos-tutorial-demo-glow 2.8s .5s ease-in-out infinite; }
-.lifeos-tutorial-demo__type-list { display: grid; gap: .42rem; }
-.lifeos-tutorial-demo__type-list > div { display: grid; grid-template-columns: 4.2rem 1fr; align-items: center; gap: .5rem; min-height: 34px; padding: .25rem .45rem; border: 1px solid rgba(116, 145, 162, .18); border-radius: 9px; background: rgba(255, 255, 255, .78); }
+.lifeos-tutorial-demo__type-list { display: grid; min-width: 0; gap: .42rem; }
+.lifeos-tutorial-demo__type-list > div { box-sizing: border-box; display: flex; width: 100%; min-width: 0; align-items: center; gap: .4rem; min-height: 34px; padding: .35rem .5rem; border: 1px solid rgba(116, 145, 162, .18); border-radius: 9px; background: rgba(255, 255, 255, .78); }
 .lifeos-tutorial.theme-dark .lifeos-tutorial-demo__type-list > div { border-color: rgba(221, 230, 241, .12); background: rgba(255, 255, 255, .045); }
-.lifeos-tutorial-demo__type-list strong { color: #397ab4; font: 650 .8rem/1.2 "DM Sans", sans-serif !important; }
+.lifeos-tutorial-demo__type-list strong { flex: 0 0 3.25rem; min-width: 0; color: #397ab4; font: 650 .62rem/1.2 "DM Sans", sans-serif !important; }
 .lifeos-tutorial.theme-dark .lifeos-tutorial-demo__type-list strong { color: #b8d9ee; }
-.lifeos-tutorial-demo__type-list span { color: inherit; font: 400 .73rem/1.3 "DM Sans", sans-serif !important; }
+.lifeos-tutorial-demo__type-list span { flex: 1 1 0; min-width: 0; overflow-wrap: normal; word-break: normal; color: inherit; font: 400 .58rem/1.25 "DM Sans", sans-serif !important; }
 .lifeos-tutorial-demo__form-title { margin: 0 0 .5rem; color: #397ab4; font: 700 .6rem/1.2 "DM Sans", sans-serif !important; letter-spacing: .1em; }
 .lifeos-tutorial.theme-dark .lifeos-tutorial-demo__form-title { color: #b8d9ee; }
 .lifeos-tutorial-demo__field-row { display: grid; grid-template-columns: 1fr 1fr; gap: .45rem; }
@@ -105,6 +106,24 @@
 .lifeos-tutorial-demo__continue { margin-top: .1rem; padding: .34rem .85rem; border-radius: 99px; background: #397ab4; color: white; font: 600 .62rem/1.2 "DM Sans", sans-serif !important; }
 .lifeos-tutorial.theme-dark .lifeos-tutorial-demo__continue { background: #b8d9ee; color: #192630; }
 
+/* Keep every tutorial step's typography compact and proportionate on mobile. */
+.lifeos-tutorial-progress { font-size: .56rem !important; }
+.lifeos-tutorial-card h2 { font-size: clamp(1.15rem, 4.5vw, 1.38rem) !important; }
+.lifeos-tutorial-copy { font-size: .72rem !important; }
+.lifeos-tutorial-callout { font-size: clamp(1.75rem, 9.5vw, 2.45rem) !important; }
+.lifeos-tutorial-scroll-hint { font-size: .64rem; }
+.lifeos-tutorial-actions button { font-size: .74rem !important; }
+.lifeos-tutorial-skip { font-size: .64rem !important; }
+.lifeos-tutorial-demo__type-list strong { font-size: .62rem !important; }
+.lifeos-tutorial-demo__type-list span { font-size: .58rem !important; }
+.lifeos-tutorial-demo__form-title { font-size: .54rem !important; }
+.lifeos-tutorial-demo__field span { font-size: .46rem !important; }
+.lifeos-tutorial-demo__field b { font-size: .62rem !important; }
+.lifeos-tutorial-demo__complete-title { font-size: .95rem !important; }
+.lifeos-tutorial-demo__speech { font-size: .82rem !important; }
+.lifeos-tutorial-demo__spark { font-size: .66rem !important; }
+.lifeos-tutorial-demo__continue { font-size: .56rem !important; }
+
 @keyframes lifeos-tutorial-card-in { from { opacity: 0; transform: translate(-50%, 14px) scale(.985); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
 @keyframes lifeos-tutorial-ring-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes lifeos-tutorial-ring-glow { 0%, 100% { stroke-opacity: .72; } 50% { stroke-opacity: 1; } }
@@ -117,8 +136,34 @@
 @media (max-width: 380px) {
   .lifeos-tutorial-card__scroll { padding: .95rem 1rem .65rem; }
   .lifeos-tutorial-actions { padding: .55rem 1rem .7rem; }
-  .lifeos-tutorial-demo__type-list > div { grid-template-columns: 3.7rem 1fr; }
+  .lifeos-tutorial-demo__type-list strong { flex-basis: 3rem; }
 }
+
+/* Compact the entire tutorial card to keep it in proportion with the app. */
+.lifeos-tutorial-card { border-radius: 16px; }
+.lifeos-tutorial-card__scroll { padding: .65rem .8rem .5rem; }
+.lifeos-tutorial-progress { gap: .35rem; margin-bottom: .55rem; font-size: .5rem !important; }
+.lifeos-tutorial-progress__track { height: 3px; }
+.lifeos-tutorial-card h2 { margin-bottom: .3rem; font-size: clamp(1rem, 4vw, 1.2rem) !important; }
+.lifeos-tutorial-copy { font-size: .64rem !important; line-height: 1.38; }
+.lifeos-tutorial-copy p { margin-bottom: .38rem; }
+.lifeos-tutorial-callout { margin-bottom: .45rem; font-size: clamp(1.5rem, 8vw, 2.1rem) !important; }
+.lifeos-tutorial-scroll-hint { gap: .4rem; margin-top: .55rem; padding: .38rem .62rem; font-size: .58rem; }
+.lifeos-tutorial-actions { gap: .1rem; padding: .3rem .8rem .38rem; }
+.lifeos-tutorial-actions__row { gap: .35rem; }
+.lifeos-tutorial-actions button { min-height: 36px; font-size: .66rem !important; }
+.lifeos-tutorial-back { min-width: 60px; padding: .4rem .55rem; }
+.lifeos-tutorial-next { gap: .3rem; padding: .48rem .68rem; }
+.lifeos-tutorial.is-conclusion .lifeos-tutorial-next { padding: .45rem .6rem; font-size: .58rem !important; }
+.lifeos-tutorial-skip { min-height: 27px !important; padding: .22rem .5rem; font-size: .58rem !important; }
+.lifeos-tutorial-demo { margin-top: .4rem; padding: .38rem; border-radius: 11px; }
+.lifeos-tutorial-demo__type-list { gap: .3rem; }
+.lifeos-tutorial-demo__type-list > div { gap: .3rem; min-height: 28px; padding: .25rem .38rem; }
+.lifeos-tutorial-demo__type-list strong { flex-basis: 2.8rem; font-size: .56rem !important; }
+.lifeos-tutorial-demo__type-list span { font-size: .52rem !important; line-height: 1.2; }
+.lifeos-tutorial-demo--completion { gap: .3rem; padding: .55rem .6rem; }
+.lifeos-tutorial-demo__speech { min-height: 44px; padding: .55rem .65rem; font-size: .7rem !important; }
+
 @media (prefers-reduced-motion: reduce) {
   .lifeos-tutorial__dim { transition: none; }
   .lifeos-tutorial__ring,
