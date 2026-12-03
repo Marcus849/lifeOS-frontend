@@ -7,11 +7,14 @@ import siteConfiguration from './.figma/make/site.json'
 
 // Vite config — https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
-  const environment = loadEnv(mode, process.cwd(), 'VITE_')
+  // Resolve local auth settings from the project even when Figma Make starts
+  // Vite with a different working directory.
+  const environment = loadEnv(mode, __dirname, 'VITE_')
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
   const emitSourcemaps = mode === 'development'
 
   return {
+    envDir: __dirname,
     define: {
       'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify(environment.VITE_GOOGLE_CLIENT_ID || ''),
       'import.meta.env.VITE_GOOGLE_REDIRECT_URI': JSON.stringify(environment.VITE_GOOGLE_REDIRECT_URI || ''),
