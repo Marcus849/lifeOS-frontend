@@ -1,6 +1,7 @@
+import { ACTIVE_GOAL_ANSWERS_KEY, ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, INTRO_COMPLETE_KEY, clearArchivedGoalIndex, loadArchivedGoals } from "./goal-journeys";
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:4000").replace(/\/$/, "");
 const TOKEN_KEY = "lifeos-api-token-v1";
-const ACTIVE_GOAL_KEY = "lifeos-local-user-id";
 const PENDING_GOAL_KEY = "lifeos-pending-backend-goal-v1";
 
 type ApiErrorBody = { error?: string };
@@ -41,6 +42,170 @@ async function ensureGuestSession() {
       .finally(() => { guestSessionPromise = null; });
   }
   await guestSessionPromise;
+}
+
+export async function prepareGoogleSignIn() {
+  await ensureGuestSession();
+}
+
+export async function updateBackendPassword(password: string) {
+  await ensureGuestSession();
+  await request<{ saved: boolean }>("/api/auth/password", {
+    method: "PUT",
+    body: JSON.stringify({ password }),
+  });
+}
+
+export async function getBackendAccountStatus() {
+  await ensureGuestSession();
+  const result = await request<{ user: { accountStatus: string } }>("/api/auth/me");
+  return result.user.accountStatus === "guest" ? "guest" as const : "active" as const;
+}
+
+export type BackendUserMission = {
+  id: number;
+  title: string;
+  notes: string;
+  type: "Task" | "Habit" | "Daily";
+  category: string;
+  rank: string;
+  dueDate: string | null;
+  completed: boolean;
+  checklist: Array<{ id: number; text: string; completed: boolean }>;
+};
+
+export type UserMissionInput = {
+  title: string;
+  notes?: string;
+  type: BackendUserMission["type"];
+  category?: string;
+  rank?: string;
+  dueDate?: string | null;
+  checklist?: Array<{ text: string; completed?: boolean }>;
+};
+
+export async function getBackendUserMissions() {
+  await ensureGuestSession();
+  return request<BackendUserMission[]>("/api/user-missions");
+}
+
+export async function createBackendUserMission(mission: UserMissionInput) {
+  await ensureGuestSession();
+  return request<BackendUserMission>("/api/user-missions", { method: "POST", body: JSON.stringify(mission) });
+}
+
+export async function updateBackendUserMission(id: string, mission: Partial<UserMissionInput>) {
+  await ensureGuestSession();
+  return request<BackendUserMission>(`/api/user-missions/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(mission) });
+}
+
+export async function deleteBackendUserMission(id: string) {
+  await ensureGuestSession();
+  return request<void>(`/api/user-missions/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export async function setBackendUserMissionCompletion(id: string, completed: boolean) {
+  await ensureGuestSession();
+  const result = await request<{ mission: BackendUserMission }>(`/api/user-missions/${encodeURIComponent(id)}/completion`, {
+    method: "PUT",
+    body: JSON.stringify({ completed }),
+  });
+  return result.mission;
+}
+
+type AuthenticatedAccount = {
+  token: string;
+  user?: { id?: number; email?: string | null; username?: string };
+  guestDataDiscarded?: boolean;
+  accountSwitched?: boolean;
+};
+
+async function activateAuthenticatedAccount(result: AuthenticatedAccount) {
+  if (result.accountSwitched || result.guestDataDiscarded) {
+    const previousGoalIds = new Set([
+      localStorage.getItem(ACTIVE_GOAL_ID_KEY),
+      ...loadArchivedGoals().map((goal) => goal.id),
+    ].filter((id): id is string => Boolean(id)));
+    for (const previousGoalId of previousGoalIds) {
+      for (const key of [
+        `lifeos-records-${previousGoalId}`,
+        `lifeos-record-stars-${previousGoalId}`,
+        `lifeos-reflections-${previousGoalId}`,
+        `lifeos-measurements-${previousGoalId}`,
+        `lifeos-progress-${previousGoalId}`,
+        `lifeos-sparks-${previousGoalId}`,
+        `lifeos-tutorial-complete-v1-${previousGoalId}`,
+        `lifeos-signup-date-${previousGoalId}`,
+      ]) localStorage.removeItem(key);
+    }
+    clearArchivedGoalIndex();
+    localStorage.removeItem(PENDING_GOAL_KEY);
+    localStorage.removeItem(ACTIVE_GOAL_ID_KEY);
+    localStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
+    localStorage.removeItem(INTRO_COMPLETE_KEY);
+    localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
+  }
+
+  localStorage.setItem(TOKEN_KEY, result.token);
+  if (result.user?.email) localStorage.setItem("lifeos-email", result.user.email);
+  if (result.user?.username) localStorage.setItem("lifeos-username", result.user.username);
+
+  let goals: Array<{
+    id: string;
+    title: string;
+    startingPoint?: string | null;
+    obstacle?: string | null;
+    status: string;
+  }> = [];
+  try {
+    goals = await request<typeof goals>("/api/goals");
+  } catch {
+    // Sign-in has succeeded; if goals are unavailable, let LifeOS open the intro.
+  }
+  const activeGoal = goals.find((goal) => goal.status === "active") ?? goals[0];
+  if (activeGoal) {
+    localStorage.setItem(ACTIVE_GOAL_ID_KEY, activeGoal.id);
+    localStorage.setItem(ACTIVE_GOAL_ANSWERS_KEY, JSON.stringify({
+      goal: activeGoal.title,
+      startingPoint: activeGoal.startingPoint ?? "",
+      obstacle: activeGoal.obstacle ?? "",
+    }));
+    localStorage.setItem(INTRO_COMPLETE_KEY, "true");
+    localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
+  } else {
+    localStorage.removeItem(ACTIVE_GOAL_ID_KEY);
+    localStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
+    localStorage.removeItem(INTRO_COMPLETE_KEY);
+    localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
+  }
+}
+
+export async function signInWithEmailPassword(email: string, password: string) {
+  await ensureGuestSession();
+  const token = localStorage.getItem(TOKEN_KEY);
+  const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ email, password }),
+  });
+  const result = await response.json() as AuthenticatedAccount & { error?: string };
+  if (!response.ok || !result.token) throw new Error(result.error || "Email sign-in could not be completed.");
+  await activateAuthenticatedAccount(result);
+}
+
+export async function completeGoogleSignIn(code: string, state: string) {
+  const expectedState = sessionStorage.getItem("lifeos-google-oauth-state");
+  sessionStorage.removeItem("lifeos-google-oauth-state");
+  if (!expectedState || state !== expectedState) throw new Error("Google sign-in could not be verified. Please start again.");
+  const token = localStorage.getItem(TOKEN_KEY);
+  const response = await fetch(`${API_BASE_URL}/api/auth/google`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ code, state }),
+  });
+  const result = await response.json() as AuthenticatedAccount & { error?: string };
+  if (!response.ok || !result.token) throw new Error(result.error || "Google sign-in could not be completed.");
+  await activateAuthenticatedAccount(result);
 }
 
 type MissionRow = { id: string; title: string; status: string };
@@ -110,7 +275,7 @@ async function createBackendGoalOnce(input: GoalSetupInput) {
     });
     existingMissions.push({ id: "created", title, status: "active" });
   }
-  localStorage.setItem(ACTIVE_GOAL_KEY, goalId);
+  localStorage.setItem(ACTIVE_GOAL_ID_KEY, goalId);
   try { localStorage.removeItem(PENDING_GOAL_KEY); } catch { /* The active backend goal is already saved. */ }
   return goalId;
 }

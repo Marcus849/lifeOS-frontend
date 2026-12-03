@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import ProgressScreen, { type QuestCompletion } from "./ProgressScreen";
 import LifeOSTutorial, { tutorialScreenForStep } from "./LifeOSTutorial";
 import { ACTIVE_GOAL_ANSWERS_KEY, ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, INTRO_COMPLETE_KEY, archiveGoalAndActivate, clearArchivedGoalIndex, createGoalId, loadArchivedGoals, type ArchivedGoal } from "./goal-journeys";
-import { completeBackendMainQuest, completeBackendMission, deleteBackendAccount, getBackendQuestProgress, getBackendSparkBalance } from "./lifeos-api";
+import { completeBackendMainQuest, completeBackendMission, createBackendUserMission, deleteBackendAccount, deleteBackendUserMission, getBackendAccountStatus, getBackendQuestProgress, getBackendSparkBalance, getBackendUserMissions, prepareGoogleSignIn, setBackendUserMissionCompletion, signInWithEmailPassword, updateBackendPassword, updateBackendUserMission, type BackendUserMission } from "./lifeos-api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -447,17 +447,23 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
     category: string;
     status: "Task" | "Habit" | "Daily";
     rank: string;
+    notes: string;
+    dueDate: string | null;
     checklist: ChecklistItem[];
   };
-  const initialMissions: Mission[] = [
-    { id: "math-homework", title: "MATH HOMEWORK", category: "ACADEMIC", status: "Task", rank: "B", checklist: [] },
-    { id: "take-out-trash", title: "TAKE OUT TRASH", category: "LIFE", status: "Habit", rank: "F", checklist: [] },
-    { id: "cold-shower", title: "COLD SHOWER", category: "HEALTH", status: "Daily", rank: "A", checklist: [] },
-    { id: "return-library-book", title: "RETURN LIBRARY BOOK", category: "ACADEMIC", status: "Task", rank: "A", checklist: [] },
-    { id: "get-a-plus-on-test", title: "GET A+ ON TEST", category: "ACADEMIC", status: "Task", rank: "SSS", checklist: [] },
-  ];
-  const [missions, setMissions] = useState<Mission[]>(initialMissions);
+  const mapBackendMission = (mission: BackendUserMission): Mission => ({
+    id: String(mission.id),
+    title: mission.title,
+    category: mission.category,
+    status: mission.type,
+    rank: mission.rank,
+    notes: mission.notes,
+    dueDate: mission.dueDate,
+    checklist: mission.checklist.map((item) => ({ id: String(item.id), text: item.text, completed: item.completed })),
+  });
+  const [missions, setMissions] = useState<Mission[]>([]);
   const [completed, setCompleted] = useState<Record<string, boolean>>({});
+  const [missionSyncError, setMissionSyncError] = useState("");
   const [expandedMissions, setExpandedMissions] = useState<Record<string, boolean>>({});
   const [holdingMissionId, setHoldingMissionId] = useState<string | null>(null);
   const missionCardRefs = useRef(new Map<string, HTMLElement>());
@@ -476,6 +482,19 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
   const [taskDifficulty, setTaskDifficulty] = useState("B");
   const [taskDueDate, setTaskDueDate] = useState("");
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
+
+  useEffect(() => {
+    let cancelled = false;
+    getBackendUserMissions().then((backendMissions) => {
+      if (cancelled) return;
+      setMissions(backendMissions.filter((mission) => !(mission.type === "Task" && mission.completed)).map(mapBackendMission));
+      setCompleted(Object.fromEntries(backendMissions.filter((mission) => mission.completed).map((mission) => [String(mission.id), true])));
+      setMissionSyncError("");
+    }).catch((error) => {
+      if (!cancelled) setMissionSyncError(error instanceof Error ? error.message : "Missions could not be loaded from your account.");
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const calendarYear = calendarMonth.getFullYear();
   const calendarMonthIndex = calendarMonth.getMonth();
@@ -527,11 +546,11 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
     setSelectedMissionType(mission.status as "Task" | "Habit" | "Daily");
     setEditingMissionId(mission.id);
     setTaskTitle(mission.title);
-    setTaskNotes("");
+    setTaskNotes(mission.notes);
     setTaskChecklist("");
     setTaskChecklistItems(mission.checklist);
     setTaskDifficulty(mission.rank);
-    setTaskDueDate("");
+    setTaskDueDate(mission.dueDate ?? "");
     setCalendarMonth(new Date());
     setTaskCreationModal(true);
   };
@@ -543,22 +562,39 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
     setTaskChecklist("");
   };
 
-  const saveTask = (event: React.FormEvent<HTMLFormElement>) => {
+  const saveTask = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const title = taskTitle.trim();
     if (!title) return;
     const checklist = taskChecklist.trim()
       ? [...taskChecklistItems, { id: `checklist-${Date.now()}-${taskChecklistItems.length}`, text: taskChecklist.trim(), completed: false }]
       : taskChecklistItems;
-    if (editingMissionId) {
-      setMissions((current) => current.map((mission) => mission.id === editingMissionId
-        ? { ...mission, title: title.toUpperCase(), rank: taskDifficulty, checklist }
-        : mission));
-    } else {
-      setMissions((current) => [
-        ...current,
-        { id: `mission-${Date.now()}`, title: title.toUpperCase(), category: selectedMissionType === "Habit" ? "LIFE" : selectedMissionType === "Daily" ? "HEALTH" : "ACADEMIC", status: selectedMissionType || "Task", rank: taskDifficulty, checklist },
-      ]);
+    const type = selectedMissionType ?? "Task";
+    const category = type === "Habit" ? "LIFE" : type === "Daily" ? "HEALTH" : "ACADEMIC";
+    setMissionSyncError("");
+    try {
+      const input = {
+        title: title.toUpperCase(),
+        notes: taskNotes.trim(),
+        type,
+        category,
+        rank: taskDifficulty,
+        dueDate: type === "Task" ? taskDueDate || null : null,
+        checklist: checklist.map(({ text: itemText, completed: isCompleted }) => ({ text: itemText, completed: isCompleted })),
+      };
+      const savedMission = editingMissionId
+        ? await updateBackendUserMission(editingMissionId, input)
+        : await createBackendUserMission(input);
+      const saved = mapBackendMission(savedMission);
+      if (editingMissionId) {
+        setMissions((current) => current.map((mission) => mission.id === editingMissionId ? saved : mission));
+      } else {
+        setMissions((current) => [...current, saved]);
+      }
+      setCompleted((current) => ({ ...current, [saved.id]: savedMission.completed }));
+    } catch (error) {
+      setMissionSyncError(error instanceof Error ? error.message : "The mission could not be saved to your account.");
+      return;
     }
     setTaskTitle("");
     setTaskNotes("");
@@ -569,9 +605,42 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
     closeMissionModals();
   };
 
-  const toggleMissionCompletion = (id: string) => {
+  const deleteEditedMission = async () => {
+    if (!editingMissionId) return;
+    if (!window.confirm("Delete this mission? This cannot be undone.")) return;
+    const missionId = editingMissionId;
+    setMissionSyncError("");
+    try {
+      await deleteBackendUserMission(missionId);
+    } catch (error) {
+      setMissionSyncError(error instanceof Error ? error.message : "The mission could not be deleted from your account.");
+      return;
+    }
+    setMissions((current) => current.filter((mission) => mission.id !== missionId));
+    setCompleted((current) => {
+      const next = { ...current };
+      delete next[missionId];
+      return next;
+    });
+    setExpandedMissions((current) => {
+      const next = { ...current };
+      delete next[missionId];
+      return next;
+    });
+    closeMissionModals();
+  };
+
+  const toggleMissionCompletion = async (id: string) => {
     const mission = missions.find((current) => current.id === id);
     if (!mission) return;
+    const wasCompleted = Boolean(completed[id]);
+    setMissionSyncError("");
+    try {
+      await setBackendUserMissionCompletion(id, !wasCompleted);
+    } catch (error) {
+      setMissionSyncError(error instanceof Error ? error.message : "Mission completion could not be saved.");
+      return;
+    }
 
     if (mission.status === "Task") {
       setMissions((current) => current.filter((currentMission) => currentMission.id !== id));
@@ -583,7 +652,6 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
       return;
     }
 
-    const wasCompleted = Boolean(completed[id]);
     setCompleted((current) => ({ ...current, [id]: !wasCompleted }));
     if (mission.status === "Habit") return;
 
@@ -593,6 +661,20 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
       const remaining = [...current.slice(0, index), ...current.slice(index + 1)];
       return wasCompleted ? [current[index], ...remaining] : [...remaining, current[index]];
     });
+  };
+
+  const toggleChecklistItem = async (missionId: string, itemId: string) => {
+    const mission = missions.find((current) => current.id === missionId);
+    if (!mission) return;
+    const checklist = mission.checklist.map((item) => item.id === itemId ? { ...item, completed: !item.completed } : item);
+    setMissionSyncError("");
+    try {
+      const saved = await updateBackendUserMission(missionId, { checklist: checklist.map(({ text, completed: isCompleted }) => ({ text, completed: isCompleted })) });
+      const updated = mapBackendMission(saved);
+      setMissions((current) => current.map((item) => item.id === missionId ? updated : item));
+    } catch (error) {
+      setMissionSyncError(error instanceof Error ? error.message : "The checklist change could not be saved.");
+    }
   };
 
   const resetMissionHold = (id: string) => {
@@ -732,9 +814,12 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
                   <div className="task-calendar-grid">{Array.from({ length: calendarLeadingDays }, (_, index) => <span className="task-calendar-empty" key={`empty-${index}`} />)}{calendarDays.map((day) => { const dateKey = calendarDateKey(day); return <button key={dateKey} type="button" className={taskDueDate === dateKey ? "selected" : ""} onClick={() => setTaskDueDate(dateKey)}>{day}</button>; })}</div>
                 </div>
               )}
+              {editingMissionId && <button type="button" className="task-delete-btn" onClick={deleteEditedMission}>DELETE MISSION</button>}
             </form>
           </div>
         )}
+
+        {missionSyncError && <p className="mission-sync-error" role="alert">{missionSyncError}</p>}
 
         <main className="missions-list">
           {missions.map((mission) => (
@@ -789,7 +874,7 @@ function MissionsScreen({ theme, onNavigate, onEarnSparks }: { theme: Theme; onN
                 <div className="mission-meta"><div className="mission-status-line"><span className="mission-label">Status:</span><span className="mission-status-value">{mission.status}</span></div><div className="mission-rank-line"><span className="mission-label">Rank:</span><span className="mission-rank">{mission.rank}</span></div></div>
                 <button type="button" className="mission-edit-btn" aria-label={`Edit ${mission.title}`} onClick={() => openMissionEdit(mission)}>✎</button>
               </div>
-              {mission.checklist.length > 0 && <><button type="button" className="mission-expand-btn" aria-expanded={Boolean(expandedMissions[mission.id])} onClick={() => setExpandedMissions((current) => ({ ...current, [mission.id]: !current[mission.id] }))}>{expandedMissions[mission.id] ? "HIDE CHECKLIST" : `SHOW CHECKLIST (${mission.checklist.length})`}</button>{expandedMissions[mission.id] && <div className="mission-checklist">{mission.checklist.map((item) => <label className={`mission-checklist-item${item.completed ? " completed" : ""}`} key={item.id}><input type="checkbox" checked={item.completed} onChange={() => setMissions((current) => current.map((currentMission) => currentMission.id === mission.id ? { ...currentMission, checklist: currentMission.checklist.map((currentItem) => currentItem.id === item.id ? { ...currentItem, completed: !currentItem.completed } : currentItem) } : currentMission))} /><span>{item.text}</span></label>)}</div>}</>}
+              {mission.checklist.length > 0 && <><button type="button" className="mission-expand-btn" aria-expanded={Boolean(expandedMissions[mission.id])} onClick={() => setExpandedMissions((current) => ({ ...current, [mission.id]: !current[mission.id] }))}>{expandedMissions[mission.id] ? "HIDE CHECKLIST" : `SHOW CHECKLIST (${mission.checklist.length})`}</button>{expandedMissions[mission.id] && <div className="mission-checklist">{mission.checklist.map((item) => <label className={`mission-checklist-item${item.completed ? " completed" : ""}`} key={item.id}><input type="checkbox" checked={item.completed} onChange={() => void toggleChecklistItem(mission.id, item.id)} /><span>{item.text}</span></label>)}</div>}</>}
             </article>
           ))}
         </main>
@@ -1632,6 +1717,26 @@ function ProfileSheet({
   const [name, setName] = useState(() => getLocalProfileValue("lifeos-username", "Guest user"));
   const [email, setEmail] = useState(() => getLocalProfileValue("lifeos-email", ""));
   const [notice, setNotice] = useState("");
+  const [accountStatus, setAccountStatus] = useState<"guest" | "active" | null>(null);
+  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
+  const [accountDialogMode, setAccountDialogMode] = useState<"create" | "signIn">("create");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [accountNotice, setAccountNotice] = useState("");
+  const [profilePassword, setProfilePassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void getBackendAccountStatus().then((status) => {
+      if (active) setAccountStatus(status);
+    }).catch(() => {
+      if (active) setAccountStatus(null);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -1662,8 +1767,95 @@ function ProfileSheet({
     }
   };
 
+  const saveProfilePassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPasswordBusy(true);
+    setPasswordNotice("");
+    try {
+      await updateBackendPassword(profilePassword);
+      setProfilePassword("");
+      setPasswordNotice("Password saved. You can use it with your email to sign in to LifeOS.");
+    } catch (error) {
+      setPasswordNotice(error instanceof Error ? error.message : "Your password couldn't be saved. Please try again.");
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
   const continueWithAccount = () => {
-    setNotice("Account creation isn't connected yet. Your progress is saved on this device.");
+    setNotice("");
+    setAccountNotice("");
+    setAccountDialogMode("create");
+    setAccountDialogOpen(true);
+  };
+
+  const createAccount = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAccountBusy(true);
+    setAccountNotice("");
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL || "http://localhost:4000").replace(/\/$/, "");
+      const token = window.localStorage.getItem("lifeos-api-token-v1");
+      const response = await fetch(`${apiBase}/api/auth/upgrade`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ email, password: accountPassword, username: name === "Guest user" ? undefined : name }),
+      });
+      const result = await response.json() as { token?: string; error?: string };
+      if (!response.ok || !result.token) throw new Error(result.error || "Your account couldn't be created. Please try again.");
+      window.localStorage.setItem("lifeos-api-token-v1", result.token);
+      window.localStorage.setItem("lifeos-email", email);
+      setAccountStatus("active");
+      setAccountDialogOpen(false);
+      setAccountPassword("");
+      setNotice("Your account is ready. Your progress is saved.");
+    } catch (error) {
+      setAccountNotice(error instanceof Error ? error.message : "Your account couldn't be created. Please try again.");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const signInWithEmail = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAccountBusy(true);
+    setAccountNotice("");
+    try {
+      await signInWithEmailPassword(email, accountPassword);
+      window.location.replace("/");
+    } catch (error) {
+      setAccountNotice(error instanceof Error ? error.message : "Email sign-in could not be completed.");
+      setAccountBusy(false);
+    }
+  };
+
+  const signInWithGoogle = async () => {
+    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+    const callback = import.meta.env.VITE_GOOGLE_REDIRECT_URI;
+    if (!clientId || !callback) {
+      setAccountNotice("Google sign-in needs VITE_GOOGLE_CLIENT_ID and VITE_GOOGLE_REDIRECT_URI.");
+      return;
+    }
+    setGoogleBusy(true);
+    setAccountNotice("");
+    const state = globalThis.crypto.randomUUID();
+    try {
+      await prepareGoogleSignIn();
+      window.sessionStorage.setItem("lifeos-google-oauth-state", state);
+      const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: callback,
+        response_type: "code",
+        scope: "openid email profile",
+        prompt: "select_account consent",
+        state,
+      })}`;
+      window.location.assign(googleAuthUrl);
+    } catch (error) {
+      window.sessionStorage.removeItem("lifeos-google-oauth-state");
+      setAccountNotice(error instanceof Error ? error.message : "LifeOS could not prepare your account for Google sign-in.");
+      setGoogleBusy(false);
+    }
   };
 
   const deleteData = async () => {
@@ -1679,6 +1871,22 @@ function ProfileSheet({
     }
   };
 
+  const logOut = () => {
+    try {
+      window.localStorage.removeItem("lifeos-api-token-v1");
+      window.localStorage.removeItem(ACTIVE_GOAL_ID_KEY);
+      window.localStorage.removeItem(INTRO_COMPLETE_KEY);
+      window.localStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
+      window.localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
+      window.localStorage.removeItem("lifeos-username");
+      window.localStorage.removeItem("lifeos-email");
+      window.sessionStorage.removeItem("lifeos-google-oauth-state");
+      window.location.replace("/");
+    } catch {
+      setNotice("LifeOS couldn't clear this browser session. Please try again.");
+    }
+  };
+
   return (
     <div className="profile-sheet-backdrop" role="presentation" onClick={onClose}>
       <section className="profile-sheet" role="dialog" aria-modal="true" aria-labelledby="profile-sheet-title" onClick={(event) => event.stopPropagation()}>
@@ -1690,12 +1898,12 @@ function ProfileSheet({
         </header>
         <main className="profile-sheet-content">
           <h2 id="profile-sheet-title">{name || "Guest user"}</h2>
-          <section className="guest-account-card">
+          {accountStatus === "guest" && <section className="guest-account-card">
             <span className="guest-account-badge">Guest account</span>
             <p>Create an account for the best LifeOS experience:</p>
             <ul><li>Keep your progress</li><li>Continue wherever you are</li><li>Build your story over time</li></ul>
             <button type="button" onClick={continueWithAccount}>Continue with an account</button>
-          </section>
+          </section>}
 
           <h3 className="profile-account-heading">Account information</h3>
           <div className="profile-account-details">
@@ -1709,11 +1917,16 @@ function ProfileSheet({
             </details>
             <details>
               <summary>Password <span aria-hidden="true">›</span></summary>
-              <p className="profile-sheet-note">Passwords aren't available until account sign-up is connected.</p>
+              {accountStatus === "active" ? <form className="profile-password-form" onSubmit={saveProfilePassword}>
+                <p className="profile-sheet-note">Set or change your LifeOS password. It is securely stored and never shown here.</p>
+                <label><span>New password</span><input type="password" value={profilePassword} onChange={(event) => setProfilePassword(event.target.value)} autoComplete="new-password" minLength={8} required /></label>
+                <button type="submit" disabled={passwordBusy || profilePassword.length < 8}>{passwordBusy ? "Saving…" : "Save password"}</button>
+                {passwordNotice && <p className="profile-password-notice" role="status">{passwordNotice}</p>}
+              </form> : <p className="profile-sheet-note">Create an account first to set a LifeOS password.</p>}
             </details>
             <details>
               <summary>Account plan <span aria-hidden="true">›</span></summary>
-              <p className="profile-sheet-note">Guest account · Your entries are stored on this device.</p>
+              <p className="profile-sheet-note">{accountStatus === "guest" ? "Guest account · Your entries are stored on this device." : accountStatus === "active" ? "Signed-in account · Your LifeOS progress is linked to your account." : "Checking your account status…"}</p>
             </details>
           </div>
 
@@ -1740,10 +1953,29 @@ function ProfileSheet({
 
           <button className="profile-sheet-restart-tutorial" type="button" onClick={onRestartTutorial}>Restart LifeOS tutorial</button>
           {notice && <p className="profile-sheet-notice" role="status">{notice}</p>}
-          <button className="profile-sheet-continue" type="button" onClick={continueWithAccount}>Continue with an account</button>
+          {accountStatus === "guest" && <button className="profile-sheet-continue" type="button" onClick={continueWithAccount}>Continue with an account</button>}
+          {accountStatus === "active" && <button className="profile-sheet-logout" type="button" onClick={logOut}>Log out</button>}
           <button className="profile-sheet-delete" type="button" onClick={deleteData}>Delete account data</button>
         </main>
       </section>
+      {accountDialogOpen && createPortal(<div className="account-dialog-backdrop" role="presentation" onClick={() => setAccountDialogOpen(false)}>
+        <section className="account-dialog theme-dark" role="dialog" aria-modal="true" aria-labelledby="account-dialog-title" onClick={(event) => event.stopPropagation()}>
+          <button className="account-dialog-close" type="button" aria-label="Close" onClick={() => setAccountDialogOpen(false)}>×</button>
+          <h2 id="account-dialog-title">{accountDialogMode === "create" ? "Create your account" : "Sign in to LifeOS"}</h2>
+          <p>{accountDialogMode === "create" ? "Keep your LifeOS progress wherever you go." : "Open your account and continue your progress."}</p>
+          <form onSubmit={accountDialogMode === "create" ? createAccount : signInWithEmail}>
+            <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label>
+            <label>Password<input type="password" value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} autoComplete={accountDialogMode === "create" ? "new-password" : "current-password"} minLength={accountDialogMode === "create" ? 8 : undefined} required /></label>
+            <button className="account-dialog-submit" type="submit" disabled={accountBusy}>{accountBusy ? "Please wait…" : accountDialogMode === "create" ? "Create account" : "Sign in"}</button>
+          </form>
+          <button className="account-dialog-mode-toggle" type="button" onClick={() => { setAccountDialogMode((mode) => mode === "create" ? "signIn" : "create"); setAccountNotice(""); }}>
+            {accountDialogMode === "create" ? "Already have an account? Sign in" : "New to LifeOS? Create an account"}
+          </button>
+          <div className="account-dialog-divider"><span>Or continue with</span></div>
+          <button className="account-google-button" type="button" onClick={signInWithGoogle} disabled={googleBusy}><span className="google-mark" aria-hidden="true">G</span>{googleBusy ? "Connecting…" : "Continue with Google"}</button>
+          {accountNotice && <p className="account-dialog-notice" role="status">{accountNotice}</p>}
+        </section>
+      </div>, document.body)}
     </div>
   );
 }

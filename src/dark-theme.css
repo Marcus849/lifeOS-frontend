@@ -384,6 +384,8 @@ body,
 .home-redesign.theme-dark .why-matters-sheet h2,
 .home-redesign.theme-dark .why-matters-sheet h3 { color: #f2f3f4; }
 
+.missions-shell.theme-dark .mission-sync-error { color: #ff8278; }
+
 .missions-shell.theme-dark .mission-type-btn,
 .missions-shell.theme-dark .mission-type-close,
 .missions-shell.theme-dark .task-creation-actions button,
@@ -542,6 +544,8 @@ body,
 .home-redesign.theme-dark .profile-sheet .profile-account-details .profile-sheet-note { color: #243037; }
 
 .home-redesign.theme-dark .profile-sheet .profile-sheet-notice { color: #e5eaed; }
+
+.records-shell.theme-dark .record-create-top button { color: #000; }
 
 .home-redesign.theme-dark .profile-sheet .profile-sheet-delete { color: #e5b7b7; }
 

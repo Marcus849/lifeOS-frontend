@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import HomeScreen from "./HomeScreen";
 import { ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, type ArchivedGoal, type GoalAnswers } from "./goal-journeys";
-import { checkBackendHealth, createBackendGoal } from "./lifeos-api";
+import { checkBackendHealth, completeGoogleSignIn, createBackendGoal } from "./lifeos-api";
 import "./welcome.css";
 
 function BackendConnectionBadge() {
@@ -62,6 +62,47 @@ type Answers = {
   startingPoint: string;
   obstacle: string;
 };
+
+function GoogleOAuthCallback() {
+  const [message, setMessage] = useState("Verifying your Google account…");
+  const [error, setError] = useState("");
+  const hasRun = useRef(false);
+
+  useEffect(() => {
+    if (hasRun.current) return;
+    hasRun.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const state = params.get("state");
+    const providerError = params.get("error");
+    if (providerError) {
+      setError(providerError === "access_denied" ? "Google sign-in was cancelled." : `Google sign-in failed: ${providerError}`);
+      return;
+    }
+    if (!code || !state) {
+      setError("Google did not return a complete sign-in response.");
+      return;
+    }
+    void completeGoogleSignIn(code, state).then(() => {
+      setMessage("Account connected. Returning to LifeOS…");
+      window.history.replaceState({}, "", "/");
+      window.location.replace("/");
+    }).catch((reason: unknown) => {
+      setError(reason instanceof Error ? reason.message : "Google sign-in could not be completed.");
+    });
+  }, []);
+
+  return (
+    <main className="google-callback-screen" role={error ? "alert" : "status"}>
+      <section className="google-callback-card">
+        <span className="google-callback-mark" aria-hidden="true">G</span>
+        <h1>{error ? "Sign-in needs another try" : "Connecting your account"}</h1>
+        <p>{error || message}</p>
+        {error && <button type="button" onClick={() => { window.sessionStorage.removeItem("lifeos-google-oauth-state"); window.location.replace("/"); }}>Return to LifeOS</button>}
+      </section>
+    </main>
+  );
+}
 
 const prompts = [
   {
@@ -350,5 +391,6 @@ export default function App({ initialScreen = "answers", initialAnswers, present
   onContinue?: (result: { answers: GoalAnswers; goalId: string }) => void;
   onReturnToIntroduction?: () => void;
 }) {
+  if (window.location.pathname === "/auth/google/callback") return <GoogleOAuthCallback />;
   return <GoalFlow initialScreen={initialScreen} initialAnswers={initialAnswers} presentation={presentation} tutorialReady={tutorialReady} onContinue={onContinue} onReturnToIntroduction={onReturnToIntroduction} />;
 }
