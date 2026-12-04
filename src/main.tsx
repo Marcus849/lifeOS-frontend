@@ -6,9 +6,12 @@ import './records-overrides.css'
 import './dark-theme.css'
 import './typography.css'
 import './neutral-theme.css'
+import { initializeTabStorage } from './tab-storage'
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <FogExperience />
-  </React.StrictMode>,
-)
+void initializeTabStorage().then(() => {
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <FogExperience />
+    </React.StrictMode>,
+  )
+})

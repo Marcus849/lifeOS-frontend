@@ -4,6 +4,7 @@ import ProgressScreen, { type QuestCompletion } from "./ProgressScreen";
 import LifeOSTutorial, { tutorialScreenForStep } from "./LifeOSTutorial";
 import { ACTIVE_GOAL_ANSWERS_KEY, ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, INTRO_COMPLETE_KEY, archiveGoalAndActivate, clearArchivedGoalIndex, createGoalId, loadArchivedGoals, type ArchivedGoal } from "./goal-journeys";
 import { GOOGLE_CLIENT_ID, GOOGLE_REDIRECT_URI, apiFetch, completeBackendMainQuest, completeBackendMission, createBackendUserMission, deleteBackendAccount, deleteBackendUserMission, getBackendAccountStatus, getBackendQuestProgress, getBackendSparkBalance, getBackendUserMissions, prepareGoogleSignIn, setBackendUserMissionCompletion, signInWithEmailPassword, updateBackendPassword, updateBackendUserMission, type BackendUserMission } from "./lifeos-api";
+import { tabStorage } from "./tab-storage";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1075,7 +1076,7 @@ function isJourneyReflection(value: unknown): value is JourneyReflection {
 
 function loadJourneyReflections(userId: string) {
   try {
-    const saved = window.localStorage.getItem(`lifeos-reflections-${userId}`);
+    const saved = tabStorage.getItem(`lifeos-reflections-${userId}`);
     if (!saved) return { entries: [] as JourneyReflection[], error: "" };
     const parsed: unknown = JSON.parse(saved);
     if (!Array.isArray(parsed) || !parsed.every(isJourneyReflection)) {
@@ -1141,7 +1142,7 @@ function RecordsScreen({
   const starredEventsStorageKey = `lifeos-record-stars-${userId}`;
   const [initialData] = useState(() => {
     try {
-      const saved = window.localStorage.getItem(recordsStorageKey);
+      const saved = tabStorage.getItem(recordsStorageKey);
       if (!saved) return { records: [] as RecordEntry[], error: "" };
       const parsed: unknown = JSON.parse(saved);
       if (!Array.isArray(parsed) || !parsed.every(isRecordEntry)) {
@@ -1158,7 +1159,7 @@ function RecordsScreen({
   });
   const [initialStarredEvents] = useState(() => {
     try {
-      const saved = window.localStorage.getItem(starredEventsStorageKey);
+      const saved = tabStorage.getItem(starredEventsStorageKey);
       if (!saved) return { ids: [] as string[], error: "" };
       const parsed: unknown = JSON.parse(saved);
       if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === "string")) {
@@ -1306,7 +1307,7 @@ function RecordsScreen({
       ? starredEventIds.filter((starredId) => starredId !== id)
       : [...starredEventIds, id];
     try {
-      window.localStorage.setItem(starredEventsStorageKey, JSON.stringify(nextStarredIds));
+      tabStorage.setItem(starredEventsStorageKey, JSON.stringify(nextStarredIds));
       setStarredEventIds(nextStarredIds);
       setStorageError("");
     } catch {
@@ -1328,7 +1329,7 @@ function RecordsScreen({
     };
     const nextRecords = [...records, nextRecord];
     try {
-      window.localStorage.setItem(recordsStorageKey, JSON.stringify(nextRecords));
+      tabStorage.setItem(recordsStorageKey, JSON.stringify(nextRecords));
       setRecords(nextRecords);
       setStorageError("");
     } catch {
@@ -1355,7 +1356,7 @@ function RecordsScreen({
       ? records.map((record) => record.id === existing.id ? nextRecord : record)
       : [...records, nextRecord];
     try {
-      window.localStorage.setItem(recordsStorageKey, JSON.stringify(nextRecords));
+      tabStorage.setItem(recordsStorageKey, JSON.stringify(nextRecords));
       setRecords(nextRecords);
       setStorageError("");
       resetRecordForm();
@@ -1369,7 +1370,7 @@ function RecordsScreen({
     if (!record || !window.confirm(`Delete "${record.title}"? This can't be undone.`)) return;
     const nextRecords = records.filter((current) => current.id !== recordId);
     try {
-      window.localStorage.setItem(recordsStorageKey, JSON.stringify(nextRecords));
+      tabStorage.setItem(recordsStorageKey, JSON.stringify(nextRecords));
       setRecords(nextRecords);
       setSelectedGalleryRecord(null);
       setStorageError("");
@@ -1652,10 +1653,10 @@ type StoredQuestProgress = { completionHistory: QuestCompletion[] };
 
 function getOrCreateLocalUserId() {
   try {
-    const saved = window.localStorage.getItem(ACTIVE_GOAL_ID_KEY);
+    const saved = tabStorage.getItem(ACTIVE_GOAL_ID_KEY);
     if (saved) return saved;
     const userId = globalThis.crypto.randomUUID();
-    window.localStorage.setItem(ACTIVE_GOAL_ID_KEY, userId);
+    tabStorage.setItem(ACTIVE_GOAL_ID_KEY, userId);
     return userId;
   } catch {
     return "guest-local";
@@ -1664,7 +1665,7 @@ function getOrCreateLocalUserId() {
 
 function getLocalProfileValue(key: string, fallback: string) {
   try {
-    return window.localStorage.getItem(key) || fallback;
+    return tabStorage.getItem(key) || fallback;
   } catch {
     return fallback;
   }
@@ -1681,7 +1682,7 @@ function isQuestCompletion(value: unknown): value is QuestCompletion {
 
 function loadQuestProgress(userId: string) {
   try {
-    const saved = window.localStorage.getItem(`lifeos-progress-${userId}`);
+    const saved = tabStorage.getItem(`lifeos-progress-${userId}`);
     if (!saved) return { progress: { completionHistory: [] } as StoredQuestProgress, error: "" };
     const parsed: unknown = JSON.parse(saved);
     if (!parsed || typeof parsed !== "object" || !("completionHistory" in parsed)
@@ -1750,7 +1751,7 @@ function ProfileSheet({
     const next = value.slice(0, 25);
     setName(next);
     try {
-      window.localStorage.setItem("lifeos-username", next);
+      tabStorage.setItem("lifeos-username", next);
       setNotice("");
     } catch {
       setNotice("Your name couldn't be saved in this browser.");
@@ -1760,7 +1761,7 @@ function ProfileSheet({
   const saveEmail = (value: string) => {
     setEmail(value);
     try {
-      window.localStorage.setItem("lifeos-email", value);
+      tabStorage.setItem("lifeos-email", value);
       setNotice("");
     } catch {
       setNotice("Your email couldn't be saved in this browser.");
@@ -1795,7 +1796,7 @@ function ProfileSheet({
     setAccountNotice("");
     try {
       const apiBase = (import.meta.env.VITE_API_BASE_URL || "http://localhost:4000").replace(/\/$/, "");
-      const token = window.localStorage.getItem("lifeos-api-token-v1");
+      const token = tabStorage.getItem("lifeos-api-token-v1");
       const response = await apiFetch(`${apiBase}/api/auth/upgrade`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -1803,8 +1804,8 @@ function ProfileSheet({
       });
       const result = await response.json() as { token?: string; error?: string };
       if (!response.ok || !result.token) throw new Error(result.error || "Your account couldn't be created. Please try again.");
-      window.localStorage.setItem("lifeos-api-token-v1", result.token);
-      window.localStorage.setItem("lifeos-email", email);
+      tabStorage.setItem("lifeos-api-token-v1", result.token);
+      tabStorage.setItem("lifeos-email", email);
       setAccountStatus("active");
       setAccountDialogOpen(false);
       setAccountPassword("");
@@ -1873,13 +1874,13 @@ function ProfileSheet({
 
   const logOut = () => {
     try {
-      window.localStorage.removeItem("lifeos-api-token-v1");
-      window.localStorage.removeItem(ACTIVE_GOAL_ID_KEY);
-      window.localStorage.removeItem(INTRO_COMPLETE_KEY);
-      window.localStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
-      window.localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
-      window.localStorage.removeItem("lifeos-username");
-      window.localStorage.removeItem("lifeos-email");
+      tabStorage.removeItem("lifeos-api-token-v1");
+      tabStorage.removeItem(ACTIVE_GOAL_ID_KEY);
+      tabStorage.removeItem(INTRO_COMPLETE_KEY);
+      tabStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
+      tabStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
+      tabStorage.removeItem("lifeos-username");
+      tabStorage.removeItem("lifeos-email");
       window.sessionStorage.removeItem("lifeos-google-oauth-state");
       window.location.replace("/");
     } catch {
@@ -1988,7 +1989,7 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
   const [backendError, setBackendError] = useState("");
   const [lastRewardAmount, setLastRewardAmount] = useState(0);
   const [sparkBalance, setSparkBalance] = useState(() => {
-    try { return Math.max(0, Number(window.localStorage.getItem(`lifeos-sparks-${userId}`)) || 0); }
+    try { return Math.max(0, Number(tabStorage.getItem(`lifeos-sparks-${userId}`)) || 0); }
     catch { return 0; }
   });
   const [shownSparkBalance, setShownSparkBalance] = useState(0);
@@ -1997,7 +1998,7 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
     void getBackendSparkBalance().then((balance) => {
       if (!active) return;
       setSparkBalance(balance);
-      try { window.localStorage.setItem(`lifeos-sparks-${userId}`, String(balance)); } catch { /* The server remains the source of truth. */ }
+      try { tabStorage.setItem(`lifeos-sparks-${userId}`, String(balance)); } catch { /* The server remains the source of truth. */ }
     }).catch(() => { /* Keep the cached balance visible if the API is temporarily unavailable. */ });
     return () => { active = false; };
   }, [userId]);
@@ -2017,7 +2018,7 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
     sparkCountTimerRef.current = null;
     pendingSparkUnitsRef.current = amount;
     setShownSparkBalance(0);
-    try { window.localStorage.setItem(`lifeos-sparks-${userId}`, String(nextBalance)); } catch { /* Keep this session's progress visible if storage is unavailable. */ }
+    try { tabStorage.setItem(`lifeos-sparks-${userId}`, String(nextBalance)); } catch { /* Keep this session's progress visible if storage is unavailable. */ }
     const rect = source?.getBoundingClientRect();
     sparkRewardSequence.current += 1;
     setSparkReward({
@@ -2054,9 +2055,9 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
     const key = `lifeos-signup-date-${userId}`;
     const createdAt = new Date().toISOString();
     try {
-      const saved = window.localStorage.getItem(key);
+      const saved = tabStorage.getItem(key);
       if (saved && Number.isFinite(new Date(saved).getTime())) return { date: saved, error: "" };
-      window.localStorage.setItem(key, createdAt);
+      tabStorage.setItem(key, createdAt);
       return { date: createdAt, error: "" };
     } catch {
       return { date: createdAt, error: "Your journey start date couldn't be saved in this browser." };
@@ -2072,7 +2073,7 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
     void getBackendQuestProgress(userId, backendQuestTitles.split("\n").filter(Boolean), "Meet the chapter challenge").then((progress) => {
       if (!active) return;
       setQuestProgress(progress);
-      try { window.localStorage.setItem("lifeos-progress-" + userId, JSON.stringify(progress)); } catch { /* The backend remains the source of truth. */ }
+      try { tabStorage.setItem("lifeos-progress-" + userId, JSON.stringify(progress)); } catch { /* The backend remains the source of truth. */ }
     }).catch(() => { /* Keep the browser cache visible if the API is temporarily unavailable. */ });
     return () => { active = false; };
   }, [userId, backendQuestTitles]);
@@ -2101,7 +2102,7 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
   useLayoutEffect(() => {
     if (!tutorialReady || tutorialStep !== null) return;
     let completed = false;
-    try { completed = window.localStorage.getItem(tutorialStorageKey) === "true"; } catch {
+    try { completed = tabStorage.getItem(tutorialStorageKey) === "true"; } catch {
       try { completed = window.sessionStorage.getItem(tutorialStorageKey) === "true"; } catch { /* Start the tutorial when storage is unavailable. */ }
     }
     if (!completed) setTutorialStep(1);
@@ -2114,7 +2115,7 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
   }, [tutorialStep, activeNav]);
 
   const finishTutorial = () => {
-    try { window.localStorage.setItem(tutorialStorageKey, "true"); } catch {
+    try { tabStorage.setItem(tutorialStorageKey, "true"); } catch {
       try { window.sessionStorage.setItem(tutorialStorageKey, "true"); } catch { /* Keep the tutorial dismissed for this render. */ }
     }
     setActiveNav("HOME");
@@ -2305,7 +2306,7 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
   const saveQuestCompletion = (completion: QuestCompletion) => {
     const nextProgress = { completionHistory: [...completionHistory, completion] };
     try {
-      window.localStorage.setItem(`lifeos-progress-${userId}`, JSON.stringify(nextProgress));
+      tabStorage.setItem(`lifeos-progress-${userId}`, JSON.stringify(nextProgress));
       setQuestProgress(nextProgress);
       setProgressStorageError("");
       return true;
@@ -2320,22 +2321,22 @@ export default function HomeScreen({ answers, tutorialReady = true, onStartNewGo
       await deleteBackendAccount();
       const journeyIds = new Set([userId, ...archivedGoals.map((goal) => goal.id)]);
       journeyIds.forEach((journeyId) => {
-        window.localStorage.removeItem(`lifeos-records-${journeyId}`);
-        window.localStorage.removeItem(`lifeos-record-stars-${journeyId}`);
-        window.localStorage.removeItem(`lifeos-reflections-${journeyId}`);
-        window.localStorage.removeItem(`lifeos-measurements-${journeyId}`);
-        window.localStorage.removeItem(`lifeos-progress-${journeyId}`);
-        window.localStorage.removeItem(`lifeos-sparks-${journeyId}`);
-        window.localStorage.removeItem(`lifeos-tutorial-complete-v1-${journeyId}`);
-        window.localStorage.removeItem(`lifeos-signup-date-${journeyId}`);
+        tabStorage.removeItem(`lifeos-records-${journeyId}`);
+        tabStorage.removeItem(`lifeos-record-stars-${journeyId}`);
+        tabStorage.removeItem(`lifeos-reflections-${journeyId}`);
+        tabStorage.removeItem(`lifeos-measurements-${journeyId}`);
+        tabStorage.removeItem(`lifeos-progress-${journeyId}`);
+        tabStorage.removeItem(`lifeos-sparks-${journeyId}`);
+        tabStorage.removeItem(`lifeos-tutorial-complete-v1-${journeyId}`);
+        tabStorage.removeItem(`lifeos-signup-date-${journeyId}`);
       });
       clearArchivedGoalIndex();
-      window.localStorage.removeItem(ACTIVE_GOAL_ID_KEY);
-      window.localStorage.removeItem(INTRO_COMPLETE_KEY);
-      window.localStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
-      window.localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
-      window.localStorage.removeItem("lifeos-username");
-      window.localStorage.removeItem("lifeos-email");
+      tabStorage.removeItem(ACTIVE_GOAL_ID_KEY);
+      tabStorage.removeItem(INTRO_COMPLETE_KEY);
+      tabStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
+      tabStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
+      tabStorage.removeItem("lifeos-username");
+      tabStorage.removeItem("lifeos-email");
       setQuestProgress({ completionHistory: [] });
       setSparkBalance(0);
       setShownSparkBalance(0);

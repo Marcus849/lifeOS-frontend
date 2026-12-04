@@ -1,4 +1,5 @@
 import { ACTIVE_GOAL_ANSWERS_KEY, ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, INTRO_COMPLETE_KEY, clearArchivedGoalIndex, loadArchivedGoals } from "./goal-journeys";
+import { tabStorage } from "./tab-storage";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:4000").replace(/\/$/, "");
 const backendUrl = new URL(API_BASE_URL);
@@ -34,7 +35,7 @@ export async function checkBackendHealth() {
 }
 
 async function request<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
-  const token = authenticated ? localStorage.getItem(TOKEN_KEY) : null;
+  const token = authenticated ? tabStorage.getItem(TOKEN_KEY) : null;
   const response = await apiFetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
@@ -54,10 +55,10 @@ async function request<T>(path: string, init: RequestInit = {}, authenticated = 
 
 let guestSessionPromise: Promise<void> | null = null;
 async function ensureGuestSession() {
-  if (localStorage.getItem(TOKEN_KEY)) return;
+  if (tabStorage.getItem(TOKEN_KEY)) return;
   if (!guestSessionPromise) {
     guestSessionPromise = request<{ token: string }>("/api/auth/guest", { method: "POST", body: JSON.stringify({}) }, false)
-      .then((session) => { localStorage.setItem(TOKEN_KEY, session.token); })
+      .then((session) => { tabStorage.setItem(TOKEN_KEY, session.token); })
       .finally(() => { guestSessionPromise = null; });
   }
   await guestSessionPromise;
@@ -142,7 +143,7 @@ type AuthenticatedAccount = {
 async function activateAuthenticatedAccount(result: AuthenticatedAccount) {
   if (result.accountSwitched || result.guestDataDiscarded) {
     const previousGoalIds = new Set([
-      localStorage.getItem(ACTIVE_GOAL_ID_KEY),
+      tabStorage.getItem(ACTIVE_GOAL_ID_KEY),
       ...loadArchivedGoals().map((goal) => goal.id),
     ].filter((id): id is string => Boolean(id)));
     for (const previousGoalId of previousGoalIds) {
@@ -155,19 +156,19 @@ async function activateAuthenticatedAccount(result: AuthenticatedAccount) {
         `lifeos-sparks-${previousGoalId}`,
         `lifeos-tutorial-complete-v1-${previousGoalId}`,
         `lifeos-signup-date-${previousGoalId}`,
-      ]) localStorage.removeItem(key);
+      ]) tabStorage.removeItem(key);
     }
     clearArchivedGoalIndex();
-    localStorage.removeItem(PENDING_GOAL_KEY);
-    localStorage.removeItem(ACTIVE_GOAL_ID_KEY);
-    localStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
-    localStorage.removeItem(INTRO_COMPLETE_KEY);
-    localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
+    tabStorage.removeItem(PENDING_GOAL_KEY);
+    tabStorage.removeItem(ACTIVE_GOAL_ID_KEY);
+    tabStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
+    tabStorage.removeItem(INTRO_COMPLETE_KEY);
+    tabStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
   }
 
-  localStorage.setItem(TOKEN_KEY, result.token);
-  if (result.user?.email) localStorage.setItem("lifeos-email", result.user.email);
-  if (result.user?.username) localStorage.setItem("lifeos-username", result.user.username);
+  tabStorage.setItem(TOKEN_KEY, result.token);
+  if (result.user?.email) tabStorage.setItem("lifeos-email", result.user.email);
+  if (result.user?.username) tabStorage.setItem("lifeos-username", result.user.username);
 
   let goals: Array<{
     id: string;
@@ -183,25 +184,25 @@ async function activateAuthenticatedAccount(result: AuthenticatedAccount) {
   }
   const activeGoal = goals.find((goal) => goal.status === "active") ?? goals[0];
   if (activeGoal) {
-    localStorage.setItem(ACTIVE_GOAL_ID_KEY, activeGoal.id);
-    localStorage.setItem(ACTIVE_GOAL_ANSWERS_KEY, JSON.stringify({
+    tabStorage.setItem(ACTIVE_GOAL_ID_KEY, activeGoal.id);
+    tabStorage.setItem(ACTIVE_GOAL_ANSWERS_KEY, JSON.stringify({
       goal: activeGoal.title,
       startingPoint: activeGoal.startingPoint ?? "",
       obstacle: activeGoal.obstacle ?? "",
     }));
-    localStorage.setItem(INTRO_COMPLETE_KEY, "true");
-    localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
+    tabStorage.setItem(INTRO_COMPLETE_KEY, "true");
+    tabStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
   } else {
-    localStorage.removeItem(ACTIVE_GOAL_ID_KEY);
-    localStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
-    localStorage.removeItem(INTRO_COMPLETE_KEY);
-    localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
+    tabStorage.removeItem(ACTIVE_GOAL_ID_KEY);
+    tabStorage.removeItem(ACTIVE_GOAL_ANSWERS_KEY);
+    tabStorage.removeItem(INTRO_COMPLETE_KEY);
+    tabStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY);
   }
 }
 
 export async function signInWithEmailPassword(email: string, password: string) {
   await ensureGuestSession();
-  const token = localStorage.getItem(TOKEN_KEY);
+  const token = tabStorage.getItem(TOKEN_KEY);
   const response = await apiFetch(`${API_BASE_URL}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -216,7 +217,7 @@ export async function completeGoogleSignIn(code: string, state: string) {
   const expectedState = sessionStorage.getItem("lifeos-google-oauth-state");
   if (!expectedState || state !== expectedState) throw new Error("Google sign-in could not be verified. Please start again.");
   await ensureGuestSession();
-  const token = localStorage.getItem(TOKEN_KEY);
+  const token = tabStorage.getItem(TOKEN_KEY);
   const response = await apiFetch(`${API_BASE_URL}/api/auth/google`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -236,7 +237,7 @@ async function createBackendGoalOnce(input: GoalSetupInput) {
   await ensureGuestSession();
   const normalizedGoal = input.goal.trim();
   let pending: { goal: string; id: string } | null = null;
-  try { pending = JSON.parse(localStorage.getItem(PENDING_GOAL_KEY) || "null") as typeof pending; } catch { pending = null; }
+  try { pending = JSON.parse(tabStorage.getItem(PENDING_GOAL_KEY) || "null") as typeof pending; } catch { pending = null; }
   let goalId = pending?.goal === normalizedGoal ? pending.id : "";
   if (!goalId) {
     const created = await request<{ id: string }>("/api/onboarding", {
@@ -244,7 +245,7 @@ async function createBackendGoalOnce(input: GoalSetupInput) {
       body: JSON.stringify({ goal: normalizedGoal, startingPoint: input.startingPoint, obstacle: input.obstacle }),
     });
     goalId = created.id;
-    localStorage.setItem(PENDING_GOAL_KEY, JSON.stringify({ goal: normalizedGoal, id: goalId }));
+    tabStorage.setItem(PENDING_GOAL_KEY, JSON.stringify({ goal: normalizedGoal, id: goalId }));
   }
 
   let journey = await request<Journey>(`/api/journey?goalId=${encodeURIComponent(goalId)}`);
@@ -295,8 +296,8 @@ async function createBackendGoalOnce(input: GoalSetupInput) {
     });
     existingMissions.push({ id: "created", title, status: "active" });
   }
-  localStorage.setItem(ACTIVE_GOAL_ID_KEY, goalId);
-  try { localStorage.removeItem(PENDING_GOAL_KEY); } catch { /* The active backend goal is already saved. */ }
+  tabStorage.setItem(ACTIVE_GOAL_ID_KEY, goalId);
+  try { tabStorage.removeItem(PENDING_GOAL_KEY); } catch { /* The active backend goal is already saved. */ }
   return goalId;
 }
 
@@ -326,8 +327,8 @@ export async function deleteBackendAccount() {
     method: "DELETE",
     body: JSON.stringify({}),
   });
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(PENDING_GOAL_KEY);
+  tabStorage.removeItem(TOKEN_KEY);
+  tabStorage.removeItem(PENDING_GOAL_KEY);
   guestSessionPromise = null;
 }
 

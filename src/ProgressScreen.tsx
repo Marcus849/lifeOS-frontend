@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { getFiveYearTickDates, getLocalCalendarNoon, mapTimelinePosition } from "./measurement-chart-math";
+import { tabStorage } from "./tab-storage";
 
 export type QuestCompletion = {
   title: string;
@@ -139,7 +140,7 @@ function isDevelopmentMeasurement(value: unknown): value is DevelopmentMeasureme
 
 function loadReflections(userId: string) {
   try {
-    const saved = window.localStorage.getItem(reflectionStorageKey(userId));
+    const saved = tabStorage.getItem(reflectionStorageKey(userId));
     if (!saved) return { entries: [] as ReflectionEntry[], error: "" };
     const parsed: unknown = JSON.parse(saved);
     if (!Array.isArray(parsed) || !parsed.every(isReflectionEntry)) {
@@ -156,7 +157,7 @@ function loadReflections(userId: string) {
 
 function loadMeasurements(userId: string) {
   try {
-    const saved = window.localStorage.getItem(measurementStorageKey(userId));
+    const saved = tabStorage.getItem(measurementStorageKey(userId));
     if (!saved) return { measurements: [] as DevelopmentMeasurement[], error: "" };
     const parsed: unknown = JSON.parse(saved);
     if (!Array.isArray(parsed) || !parsed.every(isDevelopmentMeasurement)) {
@@ -662,7 +663,7 @@ export default function ProgressScreen({
 
     setSaving(true);
     try {
-      window.localStorage.setItem(reflectionStorageKey(userId), JSON.stringify(nextEntries));
+      tabStorage.setItem(reflectionStorageKey(userId), JSON.stringify(nextEntries));
       setEntries(nextEntries);
       setStorageError("");
       setNotice(editingId ? "Your reflection has been updated." : "Your entry has been saved.");
@@ -683,7 +684,7 @@ export default function ProgressScreen({
     };
     const nextMeasurements = measurements.map((current) => current.id === measurement.id ? updatedMeasurement : current);
     try {
-      window.localStorage.setItem(measurementStorageKey(userId), JSON.stringify(nextMeasurements));
+      tabStorage.setItem(measurementStorageKey(userId), JSON.stringify(nextMeasurements));
       setMeasurements(nextMeasurements);
       setMeasurementError("");
       if (selectedMeasurementId === measurement.id) {
@@ -699,7 +700,7 @@ export default function ProgressScreen({
     if (!window.confirm(`Delete "${entry.title}"? This can't be undone.`)) return;
     const nextEntries = entries.filter((current) => current.id !== entry.id);
     try {
-      window.localStorage.setItem(reflectionStorageKey(userId), JSON.stringify(nextEntries));
+      tabStorage.setItem(reflectionStorageKey(userId), JSON.stringify(nextEntries));
       setEntries(nextEntries);
       setStorageError("");
       setNotice("Your entry was deleted.");
@@ -835,7 +836,7 @@ export default function ProgressScreen({
 
     setSaving(true);
     try {
-      window.localStorage.setItem(measurementStorageKey(userId), JSON.stringify(nextMeasurements));
+      tabStorage.setItem(measurementStorageKey(userId), JSON.stringify(nextMeasurements));
       setMeasurements(nextMeasurements);
       if (measurementPeriod !== "all") {
         const bounds = getMeasurementPeriodBounds(measurementPeriod);
@@ -856,7 +857,7 @@ export default function ProgressScreen({
     if (!window.confirm(`Delete the measurement history for "${measurement.name}"? This can't be undone.`)) return;
     const nextMeasurements = measurements.filter((current) => current.id !== measurement.id);
     try {
-      window.localStorage.setItem(measurementStorageKey(userId), JSON.stringify(nextMeasurements));
+      tabStorage.setItem(measurementStorageKey(userId), JSON.stringify(nextMeasurements));
       setMeasurements(nextMeasurements);
       setMeasurementError("");
     } catch {

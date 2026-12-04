@@ -1,3 +1,5 @@
+import { tabStorage } from "./tab-storage";
+
 export type GoalAnswers = {
   goal: string;
   startingPoint: string;
@@ -18,10 +20,10 @@ export const GOAL_SETUP_IN_PROGRESS_KEY = "lifeos-goal-setup-in-progress-v1";
 const ACCOUNT_ID_KEY = "lifeos-local-account-id";
 
 function archivesKey() {
-  let accountId = window.localStorage.getItem(ACCOUNT_ID_KEY);
+  let accountId = tabStorage.getItem(ACCOUNT_ID_KEY);
   if (!accountId) {
     accountId = globalThis.crypto.randomUUID();
-    window.localStorage.setItem(ACCOUNT_ID_KEY, accountId);
+    tabStorage.setItem(ACCOUNT_ID_KEY, accountId);
   }
   return `lifeos-goal-archives-${accountId}`;
 }
@@ -41,7 +43,7 @@ function isArchivedGoal(value: unknown): value is ArchivedGoal {
 export function loadArchivedGoals() {
   try {
     const key = archivesKey();
-    const stored = window.localStorage.getItem(key);
+    const stored = tabStorage.getItem(key);
     if (!stored) return [] as ArchivedGoal[];
     const parsed: unknown = JSON.parse(stored);
     return Array.isArray(parsed) && parsed.every(isArchivedGoal) ? parsed as ArchivedGoal[] : [];
@@ -52,8 +54,8 @@ export function loadArchivedGoals() {
 
 export function clearArchivedGoalIndex() {
   try {
-    window.localStorage.removeItem(archivesKey());
-    window.localStorage.removeItem(ACCOUNT_ID_KEY);
+    tabStorage.removeItem(archivesKey());
+    tabStorage.removeItem(ACCOUNT_ID_KEY);
     return true;
   } catch {
     return false;
@@ -76,8 +78,8 @@ export function archiveGoalAndActivate(input: {
   let previousActiveId: string | null = null;
   try {
     key = archivesKey();
-    previousArchives = window.localStorage.getItem(key);
-    previousActiveId = window.localStorage.getItem(ACTIVE_GOAL_ID_KEY);
+    previousArchives = tabStorage.getItem(key);
+    previousActiveId = tabStorage.getItem(ACTIVE_GOAL_ID_KEY);
     const previous = previousArchives ? JSON.parse(previousArchives) as unknown : [];
     const archives = Array.isArray(previous) && previous.every(isArchivedGoal)
       ? previous as ArchivedGoal[]
@@ -89,17 +91,17 @@ export function archiveGoalAndActivate(input: {
       archivedAt: new Date().toISOString(),
       completed: input.completed,
     };
-    window.localStorage.setItem(key, JSON.stringify([archived, ...archives.filter((item) => item.id !== archived.id)]));
-    window.localStorage.setItem(ACTIVE_GOAL_ID_KEY, input.nextId);
+    tabStorage.setItem(key, JSON.stringify([archived, ...archives.filter((item) => item.id !== archived.id)]));
+    tabStorage.setItem(ACTIVE_GOAL_ID_KEY, input.nextId);
     return true;
   } catch {
     try {
       if (key) {
-        if (previousArchives === null) window.localStorage.removeItem(key);
-        else window.localStorage.setItem(key, previousArchives);
+        if (previousArchives === null) tabStorage.removeItem(key);
+        else tabStorage.setItem(key, previousArchives);
       }
-      if (previousActiveId === null) window.localStorage.removeItem(ACTIVE_GOAL_ID_KEY);
-      else window.localStorage.setItem(ACTIVE_GOAL_ID_KEY, previousActiveId);
+      if (previousActiveId === null) tabStorage.removeItem(ACTIVE_GOAL_ID_KEY);
+      else tabStorage.setItem(ACTIVE_GOAL_ID_KEY, previousActiveId);
     } catch {
       // Keep the original storage error as the operation result.
     }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import HomeScreen from "./HomeScreen";
 import { ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, type ArchivedGoal, type GoalAnswers } from "./goal-journeys";
 import { checkBackendHealth, completeGoogleSignIn, createBackendGoal, usesLoopbackBackendFromHttps } from "./lifeos-api";
+import { tabStorage } from "./tab-storage";
 import "./welcome.css";
 
 function BackendConnectionBadge() {
@@ -303,7 +304,7 @@ function GoalFlow({ initialScreen, initialAnswers, presentation, tutorialReady, 
         answers={answerHome}
         tutorialReady={tutorialReady ?? false}
         onStartNewGoal={(previousGoalId) => {
-          try { window.localStorage.setItem(GOAL_SETUP_IN_PROGRESS_KEY, "true"); } catch { /* Keep new goal setup available for this session. */ }
+          try { tabStorage.setItem(GOAL_SETUP_IN_PROGRESS_KEY, "true"); } catch { /* Keep new goal setup available for this session. */ }
           previousHomeJourney.current = { answers, id: previousGoalId };
           setCreatingGoalFromHome(true);
           setAnswers({ goal: "", startingPoint: "", obstacle: "" });
@@ -412,11 +413,11 @@ function GoalFlow({ initialScreen, initialAnswers, presentation, tutorialReady, 
                 {answerStep === 0 && onReturnToIntroduction && (
                   <button type="button" className="round-nav-button" aria-label={creatingGoalFromHome ? "Cancel new goal" : "Back to introduction"} onClick={() => {
                     if (creatingGoalFromHome && previousHomeJourney.current) {
-                      try { window.localStorage.setItem(ACTIVE_GOAL_ID_KEY, previousHomeJourney.current.id); } catch { /* Keep the original journey on screen if storage is unavailable. */ }
+                      try { tabStorage.setItem(ACTIVE_GOAL_ID_KEY, previousHomeJourney.current.id); } catch { /* Keep the original journey on screen if storage is unavailable. */ }
                       setAnswers(previousHomeJourney.current.answers);
                       previousHomeJourney.current = null;
                       setCreatingGoalFromHome(false);
-                      try { window.localStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY); } catch { /* The existing goal remains active for this session. */ }
+                      try { tabStorage.removeItem(GOAL_SETUP_IN_PROGRESS_KEY); } catch { /* The existing goal remains active for this session. */ }
                       setScreen("home");
                       return;
                     }
