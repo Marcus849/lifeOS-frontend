@@ -1833,7 +1833,7 @@ function ProfileSheet({
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
     const callback = import.meta.env.VITE_GOOGLE_REDIRECT_URI;
     if (!clientId || !callback) {
-      setAccountNotice("Google sign-in needs VITE_GOOGLE_CLIENT_ID and VITE_GOOGLE_REDIRECT_URI.");
+      setAccountNotice("Google sign-in is not configured for this environment. Set VITE_GOOGLE_CLIENT_ID and VITE_GOOGLE_REDIRECT_URI, then restart the dev server or redeploy.");
       return;
     }
     setGoogleBusy(true);

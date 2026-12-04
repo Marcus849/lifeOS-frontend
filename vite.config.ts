@@ -2,19 +2,22 @@ import { defineConfig, loadEnv, type HtmlTagDescriptor, type Plugin } from 'vite
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import siteConfiguration from './.figma/make/site.json'
+
+const projectRoot = path.dirname(fileURLToPath(import.meta.url))
 
 // Vite config — https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   // Resolve local auth settings from the project even when Figma Make starts
   // Vite with a different working directory.
-  const environment = loadEnv(mode, __dirname, 'VITE_')
+  const environment = loadEnv(mode, projectRoot, 'VITE_')
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
   const emitSourcemaps = mode === 'development'
 
   return {
-    envDir: __dirname,
+    envDir: projectRoot,
     define: {
       'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify(environment.VITE_GOOGLE_CLIENT_ID || ''),
       'import.meta.env.VITE_GOOGLE_REDIRECT_URI': JSON.stringify(environment.VITE_GOOGLE_REDIRECT_URI || ''),
@@ -34,7 +37,7 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, './src'),
+        '@': path.resolve(projectRoot, './src'),
       },
     },
     server: {
