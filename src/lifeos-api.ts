@@ -1,6 +1,24 @@
 import { ACTIVE_GOAL_ANSWERS_KEY, ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, INTRO_COMPLETE_KEY, clearArchivedGoalIndex, loadArchivedGoals } from "./goal-journeys";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:4000").replace(/\/$/, "");
+const backendUrl = new URL(API_BASE_URL);
+const isLoopbackBackend = backendUrl.hostname === "localhost" || backendUrl.hostname === "127.0.0.1";
+const needsLoopbackPermission = window.location.protocol === "https:" && isLoopbackBackend;
+
+// On an HTTPS Netlify page, browsers that implement Local Network Access require
+// the request to declare that its HTTP target is the user's loopback device.
+export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
+  const targetAddressSpace = needsLoopbackPermission ? { targetAddressSpace: "loopback" } : {};
+  return fetch(input, { ...init, ...targetAddressSpace } as RequestInit);
+}
+// The client ID is public OAuth configuration, so the Netlify preview can use
+// the same client even when its build does not have VITE_* variables configured.
+export const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "980281715681-94un2j8tsjid2qlstf3qvvn222dqslj3.apps.googleusercontent.com";
+const currentOriginCallback = `${window.location.origin}/auth/google/callback`;
+const isLocalDevelopmentHost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+export const GOOGLE_REDIRECT_URI = isLocalDevelopmentHost
+  ? import.meta.env.VITE_GOOGLE_REDIRECT_URI || currentOriginCallback
+  : currentOriginCallback;
 const TOKEN_KEY = "lifeos-api-token-v1";
 const PENDING_GOAL_KEY = "lifeos-pending-backend-goal-v1";
 
@@ -8,7 +26,7 @@ type ApiErrorBody = { error?: string };
 export type GoalSetupInput = { goal: string; startingPoint: string; obstacle: string };
 
 export async function checkBackendHealth() {
-  const response = await fetch(`${API_BASE_URL}/health`, { cache: "no-store" });
+  const response = await apiFetch(`${API_BASE_URL}/health`, { cache: "no-store" });
   if (!response.ok) return false;
   const result = await response.json() as { status?: string };
   return result.status === "ok";
@@ -16,7 +34,7 @@ export async function checkBackendHealth() {
 
 async function request<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
   const token = authenticated ? localStorage.getItem(TOKEN_KEY) : null;
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
       ...(init.body ? { "Content-Type": "application/json" } : {}),
@@ -183,7 +201,7 @@ async function activateAuthenticatedAccount(result: AuthenticatedAccount) {
 export async function signInWithEmailPassword(email: string, password: string) {
   await ensureGuestSession();
   const token = localStorage.getItem(TOKEN_KEY);
-  const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ email, password }),
@@ -198,10 +216,10 @@ export async function completeGoogleSignIn(code: string, state: string) {
   sessionStorage.removeItem("lifeos-google-oauth-state");
   if (!expectedState || state !== expectedState) throw new Error("Google sign-in could not be verified. Please start again.");
   const token = localStorage.getItem(TOKEN_KEY);
-  const response = await fetch(`${API_BASE_URL}/api/auth/google`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/auth/google`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify({ code, state }),
+    body: JSON.stringify({ code, state, redirectUri: GOOGLE_REDIRECT_URI }),
   });
   const result = await response.json() as AuthenticatedAccount & { error?: string };
   if (!response.ok || !result.token) throw new Error(result.error || "Google sign-in could not be completed.");

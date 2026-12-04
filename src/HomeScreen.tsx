@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import ProgressScreen, { type QuestCompletion } from "./ProgressScreen";
 import LifeOSTutorial, { tutorialScreenForStep } from "./LifeOSTutorial";
 import { ACTIVE_GOAL_ANSWERS_KEY, ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, INTRO_COMPLETE_KEY, archiveGoalAndActivate, clearArchivedGoalIndex, createGoalId, loadArchivedGoals, type ArchivedGoal } from "./goal-journeys";
-import { completeBackendMainQuest, completeBackendMission, createBackendUserMission, deleteBackendAccount, deleteBackendUserMission, getBackendAccountStatus, getBackendQuestProgress, getBackendSparkBalance, getBackendUserMissions, prepareGoogleSignIn, setBackendUserMissionCompletion, signInWithEmailPassword, updateBackendPassword, updateBackendUserMission, type BackendUserMission } from "./lifeos-api";
+import { GOOGLE_CLIENT_ID, GOOGLE_REDIRECT_URI, apiFetch, completeBackendMainQuest, completeBackendMission, createBackendUserMission, deleteBackendAccount, deleteBackendUserMission, getBackendAccountStatus, getBackendQuestProgress, getBackendSparkBalance, getBackendUserMissions, prepareGoogleSignIn, setBackendUserMissionCompletion, signInWithEmailPassword, updateBackendPassword, updateBackendUserMission, type BackendUserMission } from "./lifeos-api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1796,7 +1796,7 @@ function ProfileSheet({
     try {
       const apiBase = (import.meta.env.VITE_API_BASE_URL || "http://localhost:4000").replace(/\/$/, "");
       const token = window.localStorage.getItem("lifeos-api-token-v1");
-      const response = await fetch(`${apiBase}/api/auth/upgrade`, {
+      const response = await apiFetch(`${apiBase}/api/auth/upgrade`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ email, password: accountPassword, username: name === "Guest user" ? undefined : name }),
@@ -1830,10 +1830,10 @@ function ProfileSheet({
   };
 
   const signInWithGoogle = async () => {
-    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-    const callback = import.meta.env.VITE_GOOGLE_REDIRECT_URI;
+    const clientId = GOOGLE_CLIENT_ID;
+    const callback = GOOGLE_REDIRECT_URI;
     if (!clientId || !callback) {
-      setAccountNotice("Google sign-in is not configured for this environment. Set VITE_GOOGLE_CLIENT_ID and VITE_GOOGLE_REDIRECT_URI, then restart the dev server or redeploy.");
+      setAccountNotice("Google sign-in is not configured for this environment. Check the Google OAuth client configuration and callback URL.");
       return;
     }
     setGoogleBusy(true);
