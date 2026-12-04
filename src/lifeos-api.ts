@@ -4,6 +4,7 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:400
 const backendUrl = new URL(API_BASE_URL);
 const isLoopbackBackend = backendUrl.hostname === "localhost" || backendUrl.hostname === "127.0.0.1";
 const needsLoopbackPermission = window.location.protocol === "https:" && isLoopbackBackend;
+export const usesLoopbackBackendFromHttps = needsLoopbackPermission;
 
 // On an HTTPS Netlify page, browsers that implement Local Network Access require
 // the request to declare that its HTTP target is the user's loopback device.
@@ -213,8 +214,8 @@ export async function signInWithEmailPassword(email: string, password: string) {
 
 export async function completeGoogleSignIn(code: string, state: string) {
   const expectedState = sessionStorage.getItem("lifeos-google-oauth-state");
-  sessionStorage.removeItem("lifeos-google-oauth-state");
   if (!expectedState || state !== expectedState) throw new Error("Google sign-in could not be verified. Please start again.");
+  await ensureGuestSession();
   const token = localStorage.getItem(TOKEN_KEY);
   const response = await apiFetch(`${API_BASE_URL}/api/auth/google`, {
     method: "POST",
@@ -223,6 +224,7 @@ export async function completeGoogleSignIn(code: string, state: string) {
   });
   const result = await response.json() as AuthenticatedAccount & { error?: string };
   if (!response.ok || !result.token) throw new Error(result.error || "Google sign-in could not be completed.");
+  sessionStorage.removeItem("lifeos-google-oauth-state");
   await activateAuthenticatedAccount(result);
 }
 

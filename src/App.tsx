@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import HomeScreen from "./HomeScreen";
 import { ACTIVE_GOAL_ID_KEY, GOAL_SETUP_IN_PROGRESS_KEY, type ArchivedGoal, type GoalAnswers } from "./goal-journeys";
-import { checkBackendHealth, completeGoogleSignIn, createBackendGoal } from "./lifeos-api";
+import { checkBackendHealth, completeGoogleSignIn, createBackendGoal, usesLoopbackBackendFromHttps } from "./lifeos-api";
 import "./welcome.css";
 
 function BackendConnectionBadge() {
   const [connected, setConnected] = useState<boolean | null>(null);
 
   useEffect(() => {
+    // Avoid triggering a localhost permission prompt automatically on Netlify.
+    if (usesLoopbackBackendFromHttps) return;
     let active = true;
     const check = async () => {
       try {
@@ -24,6 +26,8 @@ function BackendConnectionBadge() {
       window.clearInterval(timer);
     };
   }, []);
+
+  if (usesLoopbackBackendFromHttps) return null;
 
   const label = connected === null ? "Checking backend" : connected ? "Backend connected" : "Backend offline";
   const color = connected === null ? "#d8b84c" : connected ? "#45d483" : "#ee6b6b";
@@ -64,46 +68,72 @@ type Answers = {
 };
 
 function GoogleOAuthCallback() {
-  const [message, setMessage] = useState("Verifying your Google account…");
+  const [message, setMessage] = useState("Google returned your account. Continue to connect it to LifeOS.");
   const [error, setError] = useState("");
+  const [code, setCode] = useState("");
+  const [state, setState] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [canRetry, setCanRetry] = useState(false);
   const hasRun = useRef(false);
 
+  const finishSignIn = async (authCode = code, authState = state) => {
+    if (!authCode || !authState || busy) return;
+    setBusy(true);
+    setError("");
+    setCanRetry(false);
+    try {
+      await completeGoogleSignIn(authCode, authState);
+      setMessage("Account connected. Returning to LifeOS...");
+      window.history.replaceState({}, "", "/");
+      window.location.replace("/");
+    } catch (reason) {
+      setError(reason instanceof TypeError && usesLoopbackBackendFromHttps
+        ? "LifeOS could not reach its local backend. Make sure it is running, allow this site to access your device, then retry."
+        : reason instanceof Error ? reason.message : "Google sign-in could not be completed.");
+      // A fetch-level failure can happen before the backend receives this code.
+      setCanRetry(reason instanceof TypeError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useEffect(() => {
-    if (hasRun.current) return;
-    hasRun.current = true;
     const params = new URLSearchParams(window.location.search);
-    const code = params.get("code");
-    const state = params.get("state");
+    const returnedCode = params.get("code");
+    const returnedState = params.get("state");
     const providerError = params.get("error");
     if (providerError) {
       setError(providerError === "access_denied" ? "Google sign-in was cancelled." : `Google sign-in failed: ${providerError}`);
       return;
     }
-    if (!code || !state) {
+    if (!returnedCode || !returnedState) {
       setError("Google did not return a complete sign-in response.");
       return;
     }
-    void completeGoogleSignIn(code, state).then(() => {
-      setMessage("Account connected. Returning to LifeOS…");
-      window.history.replaceState({}, "", "/");
-      window.location.replace("/");
-    }).catch((reason: unknown) => {
-      setError(reason instanceof Error ? reason.message : "Google sign-in could not be completed.");
-    });
+    setCode(returnedCode);
+    setState(returnedState);
+    // Keep the localhost callback's existing automatic behavior. On Netlify,
+    // wait for an explicit click so Chrome can request loopback access correctly.
+    if (!usesLoopbackBackendFromHttps) {
+      if (hasRun.current) return;
+      hasRun.current = true;
+      void finishSignIn(returnedCode, returnedState);
+    }
   }, []);
 
   return (
     <main className="google-callback-screen" role={error ? "alert" : "status"}>
       <section className="google-callback-card">
         <span className="google-callback-mark" aria-hidden="true">G</span>
-        <h1>{error ? "Sign-in needs another try" : "Connecting your account"}</h1>
+        <h1>{error ? "Sign-in needs another try" : "Connect your account"}</h1>
         <p>{error || message}</p>
+        {!error && usesLoopbackBackendFromHttps && code && state && <button type="button" disabled={busy} onClick={() => void finishSignIn()}>{busy ? "Connecting..." : "Continue to LifeOS"}</button>}
+        {error && canRetry && <button type="button" disabled={busy} onClick={() => void finishSignIn()}>{busy ? "Connecting..." : "Retry connection"}</button>}
         {error && <button type="button" onClick={() => { window.sessionStorage.removeItem("lifeos-google-oauth-state"); window.location.replace("/"); }}>Return to LifeOS</button>}
       </section>
     </main>
   );
 }
-
 const prompts = [
   {
     title: "Define your goal",
