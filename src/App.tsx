@@ -6,10 +6,19 @@ import "./welcome.css";
 
 function BackendConnectionBadge() {
   const [connected, setConnected] = useState<boolean | null>(null);
+  const [permissionNeeded, setPermissionNeeded] = useState(usesLoopbackBackendFromHttps);
+  const [connecting, setConnecting] = useState(false);
+  const refreshPermissionState = async () => {
+    if (!usesLoopbackBackendFromHttps) return;
+    try {
+      const permission = await navigator.permissions.query({ name: "loopback-network" as PermissionName });
+      setPermissionNeeded(permission.state !== "granted");
+    } catch {
+      setPermissionNeeded(true);
+    }
+  };
 
   useEffect(() => {
-    // Avoid triggering a localhost permission prompt automatically on Netlify.
-    if (usesLoopbackBackendFromHttps) return;
     let active = true;
     const check = async () => {
       try {
@@ -19,6 +28,22 @@ function BackendConnectionBadge() {
         if (active) setConnected(false);
       }
     };
+
+    if (usesLoopbackBackendFromHttps) {
+      // On Netlify, check permission state first. Never trigger the browser's
+      // localhost permission prompt from a background page-load request.
+      void navigator.permissions.query({ name: "loopback-network" as PermissionName })
+        .then((permission) => {
+          if (!active) return;
+          setPermissionNeeded(permission.state !== "granted");
+          if (permission.state === "granted") void check();
+        })
+        .catch(() => {
+          if (active) setPermissionNeeded(true);
+        });
+      return () => { active = false; };
+    }
+
     void check();
     const timer = window.setInterval(() => { void check(); }, 5000);
     return () => {
@@ -27,40 +52,72 @@ function BackendConnectionBadge() {
     };
   }, []);
 
-  if (usesLoopbackBackendFromHttps) return null;
+  useEffect(() => {
+    if (!usesLoopbackBackendFromHttps || permissionNeeded || connected !== true) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      void checkBackendHealth().then(
+        (result) => { if (active) setConnected(result); },
+        () => { if (active) setConnected(false); },
+      );
+    }, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [connected, permissionNeeded]);
 
-  const label = connected === null ? "Checking backend" : connected ? "Backend connected" : "Backend offline";
+  const connect = async () => {
+    setConnecting(true);
+    try {
+      const result = await checkBackendHealth();
+      setConnected(result);
+      if (result) setPermissionNeeded(false);
+      else await refreshPermissionState();
+    } catch {
+      setConnected(false);
+      await refreshPermissionState();
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const label = usesLoopbackBackendFromHttps && permissionNeeded
+    ? "Backend access needed"
+    : connected === null ? "Checking backend" : connected ? "Backend connected" : "Backend offline";
   const color = connected === null ? "#d8b84c" : connected ? "#45d483" : "#ee6b6b";
+  const badgeStyle = {
+    position: "fixed" as const,
+    top: 12,
+    right: 12,
+    zIndex: 10000,
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    padding: "8px 12px",
+    border: `1px solid ${color}`,
+    borderRadius: 999,
+    background: "rgba(5, 15, 30, 0.94)",
+    color: "#f3f7fb",
+    font: "600 12px/1 system-ui, sans-serif",
+    boxShadow: "0 4px 18px rgba(0,0,0,.28)",
+  };
+
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      style={{
-        position: "fixed",
-        top: 12,
-        right: 12,
-        zIndex: 10000,
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        padding: "8px 12px",
-        border: `1px solid ${color}`,
-        borderRadius: 999,
-        background: "rgba(5, 15, 30, 0.94)",
-        color: "#f3f7fb",
-        font: "600 12px/1 system-ui, sans-serif",
-        boxShadow: "0 4px 18px rgba(0,0,0,.28)",
-      }}
-    >
+    <div role="status" aria-live="polite" style={badgeStyle}>
       <span
         aria-hidden="true"
-        style={{ width: 8, height: 8, borderRadius: "50%", background: color, boxShadow: `0 0 8px ${color}` }}
+        style={{ width: 8, height: 8, borderRadius: 50, background: color, boxShadow: `0 0 8px ${color}` }}
       />
       {label}
+      {usesLoopbackBackendFromHttps && (permissionNeeded || connected === false) && (
+        <button type="button" title="If Chrome asks, allow access and choose Remember my choice so Google can return to this backend." disabled={connecting} onClick={() => void connect()} style={{ color: "inherit", background: "transparent", border: 0, padding: 0, font: "inherit", textDecoration: "underline", cursor: "pointer" }}>
+          {connecting ? "Checking..." : permissionNeeded ? "Connect" : "Retry"}
+        </button>
+      )}
     </div>
   );
 }
-
 type Answers = {
   goal: string;
   startingPoint: string;
@@ -68,7 +125,7 @@ type Answers = {
 };
 
 function GoogleOAuthCallback() {
-  const [message, setMessage] = useState("Google returned your account. Continue to connect it to LifeOS.");
+  const [message, setMessage] = useState("Verifying your Google account...");
   const [error, setError] = useState("");
   const [code, setCode] = useState("");
   const [state, setState] = useState("");
@@ -112,22 +169,17 @@ function GoogleOAuthCallback() {
     }
     setCode(returnedCode);
     setState(returnedState);
-    // Keep the localhost callback's existing automatic behavior. On Netlify,
-    // wait for an explicit click so Chrome can request loopback access correctly.
-    if (!usesLoopbackBackendFromHttps) {
-      if (hasRun.current) return;
-      hasRun.current = true;
-      void finishSignIn(returnedCode, returnedState);
-    }
+    if (hasRun.current) return;
+    hasRun.current = true;
+    void finishSignIn(returnedCode, returnedState);
   }, []);
 
   return (
     <main className="google-callback-screen" role={error ? "alert" : "status"}>
       <section className="google-callback-card">
         <span className="google-callback-mark" aria-hidden="true">G</span>
-        <h1>{error ? "Sign-in needs another try" : "Connect your account"}</h1>
+        <h1>{error ? "Sign-in needs another try" : "Connecting your account"}</h1>
         <p>{error || message}</p>
-        {!error && usesLoopbackBackendFromHttps && code && state && <button type="button" disabled={busy} onClick={() => void finishSignIn()}>{busy ? "Connecting..." : "Continue to LifeOS"}</button>}
         {error && canRetry && <button type="button" disabled={busy} onClick={() => void finishSignIn()}>{busy ? "Connecting..." : "Retry connection"}</button>}
         {error && <button type="button" onClick={() => { window.sessionStorage.removeItem("lifeos-google-oauth-state"); window.location.replace("/"); }}>Return to LifeOS</button>}
       </section>
