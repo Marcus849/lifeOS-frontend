@@ -6,6 +6,7 @@ import './records-overrides.css'
 import './dark-theme.css'
 import './typography.css'
 import './neutral-theme.css'
+import './mobile-fullscreen.css'
 import { initializeTabStorage } from './tab-storage'
 
 void initializeTabStorage().then(() => {

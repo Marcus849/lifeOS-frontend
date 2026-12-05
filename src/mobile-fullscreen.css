@@ -1,0 +1,70 @@
+/* On phones, LifeOS is the whole screen, not a phone mockup inside the screen.
+   Earlier stylesheets draw each page as a rounded 430x932 "device" card with a
+   border, shadow and gap around it, which is right for a desktop preview but
+   shows up as a screen-within-a-screen on a real phone. This file loads last
+   and lets every main surface fill the visible viewport edge to edge.
+   Desktop and tablet keep the framed preview. */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  /* Page shells: no padding or centering gap around the app. */
+  html body #root .home-redesign,
+  html body #root .missions-redesign.missions-shell,
+  html body #root .records-shell {
+    width: 100vw;
+    height: 100dvh;
+    min-height: 0;
+    padding: 0;
+  }
+
+  /* Home, Missions and Records: fill the screen, drop the device chrome. */
+  html body #root .home-redesign .home-frame,
+  html body #root .missions-redesign .missions-frame,
+  html body #root .missions-shell .missions-frame,
+  html body #root .records-shell .records-frame {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    min-height: 0;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    transform: none;
+  }
+  html body #root :is(.home-redesign, .missions-redesign, .records-shell) .bottom-nav {
+    border-radius: 0 !important;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Intro screen and goal questionnaire. */
+  html body #root .product-introduction {
+    width: 100vw;
+    height: var(--fog-visible-height, 100dvh);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    transform: none;
+  }
+  html body #root .goal-flow-shell.is-fog-overlay {
+    --phone-width: 100vw;
+  }
+  html body #root .goal-flow-shell.is-fog-overlay .goal-flow-card {
+    width: 100vw;
+    height: var(--fog-visible-height, 100dvh);
+    max-height: none;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    transform: none;
+  }
+}
